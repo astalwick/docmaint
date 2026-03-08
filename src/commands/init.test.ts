@@ -85,3 +85,12 @@ test("init uses --agent over config agent", async () => {
   );
   expect(detectAgentBackendMock).toHaveBeenCalledWith("codex");
 });
+
+test("init uses --docs-dir over config docs dir", async () => {
+  const program = new Command();
+  registerInitCommand(program);
+
+  await program.parseAsync(["node", "docmaint", "init", "--docs-dir", "tmpdocs/"], { from: "node" });
+
+  expect(buildPromptMock).toHaveBeenCalledWith("# Skill", expect.any(String), expect.any(String), "tmpdocs/");
+});

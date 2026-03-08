@@ -13,8 +13,9 @@ const detectAgentBackendMock = jest.fn();
 const invokeAgentMock = jest.fn();
 const loadStateMock = jest.fn();
 const writeStateMock = jest.fn();
-const getCurrentCommitMock = jest.fn();
 const getChangedFilesMock = jest.fn();
+const getCurrentCommitMock = jest.fn();
+const resolveCommitMock = jest.fn();
 const mockModule = (jest as typeof jest & {
   unstable_mockModule: (moduleName: string, factory: () => unknown) => void;
 }).unstable_mockModule;
@@ -41,8 +42,9 @@ mockModule("../state.js", () => ({
 }));
 
 mockModule("../git.js", () => ({
-  getCurrentCommit: getCurrentCommitMock,
   getChangedFiles: getChangedFilesMock,
+  getCurrentCommit: getCurrentCommitMock,
+  resolveCommit: resolveCommitMock,
 }));
 
 const { registerUpdateCommand } = await import("./update.js");
@@ -56,6 +58,7 @@ let previousCwd = "";
 
 beforeEach(() => {
   jest.resetAllMocks();
+  process.exitCode = undefined;
   jest.spyOn(console, "log").mockImplementation(() => {});
   jest.spyOn(console, "error").mockImplementation(() => {});
 
@@ -79,24 +82,26 @@ beforeEach(() => {
   projectSkillsDirMock.mockReturnValue(path.join(root, ".docmaint", "skills"));
   loadAllSkillsMock.mockReturnValue([
     {
-      frontmatter: { name: "skill-a" },
-      body: "# Skill",
-    },
-  ]);
-  matchSkillsMock.mockReturnValue([
-    {
-      frontmatter: { name: "skill-a" },
+      frontmatter: { name: "skill-a", allowed_targets: [] },
       body: "# Skill",
     },
   ]);
   buildUpdatePromptMock.mockReturnValue("prompt");
   detectAgentBackendMock.mockReturnValue("codex");
   invokeAgentMock.mockImplementation(async () => ({ exitCode: 0 }));
-  getCurrentCommitMock.mockReturnValue("def456");
   getChangedFilesMock.mockReturnValue(["src/cli.ts"]);
+  getCurrentCommitMock.mockReturnValue("def456");
+  resolveCommitMock.mockReturnValue("abc123-resolved");
+  matchSkillsMock.mockReturnValue([
+    {
+      frontmatter: { name: "skill-a", allowed_targets: [] },
+      body: "# Skill",
+    },
+  ]);
 });
 
 afterEach(() => {
+  process.exitCode = undefined;
   process.chdir(previousCwd);
   fs.rmSync(root, { recursive: true, force: true });
   jest.restoreAllMocks();
@@ -112,4 +117,45 @@ test("update uses --agent over config agent", async () => {
     expect.objectContaining({ agent: "codex" }),
   );
   expect(detectAgentBackendMock).toHaveBeenCalledWith("codex");
+});
+
+test("update uses --docs-dir over config docs dir", async () => {
+  const program = new Command();
+  registerUpdateCommand(program);
+
+  await program.parseAsync(["node", "docmaint", "update", "--docs-dir", "tmpdocs/"], { from: "node" });
+
+  expect(getChangedFilesMock).toHaveBeenCalledWith(path.resolve(process.cwd(), "."), "abc123-resolved");
+  expect(buildUpdatePromptMock).toHaveBeenCalledWith(
+    "# Skill",
+    expect.any(String),
+    path.resolve(process.cwd(), "."),
+    "tmpdocs/",
+    ["src/cli.ts"],
+  );
+});
+
+test("update uses --since when there is no prior state", async () => {
+  const program = new Command();
+  registerUpdateCommand(program);
+  loadStateMock.mockReturnValue(null);
+
+  await program.parseAsync(["node", "docmaint", "update", "--since", "HEAD~1"], { from: "node" });
+
+  expect(resolveCommitMock).toHaveBeenCalledWith(path.resolve(process.cwd(), "."), "HEAD~1");
+  expect(getChangedFilesMock).toHaveBeenCalledWith(path.resolve(process.cwd(), "."), "abc123-resolved");
+});
+
+test("update fails before invoking the agent when --since is invalid", async () => {
+  const program = new Command();
+  registerUpdateCommand(program);
+  resolveCommitMock.mockImplementation(() => {
+    throw new Error("bad commit");
+  });
+
+  await program.parseAsync(["node", "docmaint", "update", "--since", "missing"], { from: "node" });
+
+  expect(invokeAgentMock).not.toHaveBeenCalled();
+  expect(writeStateMock).not.toHaveBeenCalled();
+  expect(console.error).toHaveBeenCalledWith("Repo .: baseline commit missing is not available.");
 });

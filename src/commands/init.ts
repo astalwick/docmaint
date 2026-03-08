@@ -12,8 +12,9 @@ export function registerInitCommand(program: Command) {
     .description("Bootstrap documentation for a repository")
     .option("--repos <paths>", "Comma-separated repo paths")
     .option("--agent <cli>", "Override which agent CLI to use for this run")
+    .option("--docs-dir <path>", "Override which docs directory to use for this run")
     .option("-s, --skill <name...>", "Run only the named skill(s)")
-    .action(async (opts: { repos?: string; agent?: string; skill?: string[] }) => {
+    .action(async (opts: { repos?: string; agent?: string; docsDir?: string; skill?: string[] }) => {
       const root = process.cwd();
 
       let config = loadConfig(root);
@@ -48,9 +49,11 @@ export function registerInitCommand(program: Command) {
       }
 
       const agent = opts.agent ?? config.agent;
+      const docsDir = opts.docsDir ?? config.docs_dir;
       const backend = detectAgentBackend(agent);
 
       console.log(`Agent: ${agent}${backend ? ` (${backend})` : ""}`);
+      console.log(`Docs dir: ${docsDir}`);
       console.log(`Skills: ${skills.map((s) => s.frontmatter.name).join(", ")}`);
 
       // Capture commits before the agent runs — the agent has Bash access
@@ -66,19 +69,19 @@ export function registerInitCommand(program: Command) {
       for (const repo of config.repos) {
         const repoPath = path.resolve(root, repo.path);
         const repoName = repo.name ?? path.basename(repoPath);
-        const docsDir =
+        const repoDocsDir =
           config.repos.length === 1 && repo.path === "."
-            ? config.docs_dir
-            : path.join(config.docs_dir, repoName);
+            ? docsDir
+            : path.join(docsDir, repoName);
         const workingDir =
           config.repos.length === 1 && repo.path === "."
             ? repoPath
             : root;
-        console.log(`\nDocumenting ${repoName} at ${repoPath}...`);
+        console.log(`\nDocumenting ${repoName} at ${repoPath} -> ${repoDocsDir}`);
 
         for (const skill of skills) {
           console.log(`Running skill: ${skill.frontmatter.name}`);
-          const prompt = buildPrompt(skill.body, repoName, repoPath, docsDir);
+          const prompt = buildPrompt(skill.body, repoName, repoPath, repoDocsDir);
           const result = await invokeAgent({
             prompt,
             workingDir,
@@ -101,6 +104,8 @@ export function registerInitCommand(program: Command) {
         },
       });
 
+      console.log("\nGit note: in a real project, you will usually commit both your docs directory and `.docmaint/`.");
+      console.log("This repo ignores them for docmaint development, but user repos usually should not.");
       console.log("\nDone.");
     });
 }

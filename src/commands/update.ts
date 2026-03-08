@@ -5,22 +5,18 @@ import { loadConfig } from "../config.js";
 import { loadAllSkills, matchSkills, projectSkillsDir } from "../skills.js";
 import { buildUpdatePrompt, detectAgentBackend, invokeAgent } from "../agent.js";
 import { loadState, writeState } from "../state.js";
-import { getCurrentCommit, getChangedFiles } from "../git.js";
+import { getChangedFiles, getCurrentCommit, resolveCommit } from "../git.js";
 
 export function registerUpdateCommand(program: Command) {
   program
     .command("update")
     .description("Incrementally update docs based on what changed since the last run")
     .option("--agent <cli>", "Override which agent CLI to use for this run")
+    .option("--docs-dir <path>", "Override which docs directory to use for this run")
+    .option("--since <commit>", "Override the baseline commit for this run")
     .option("-s, --skill <name...>", "Run only the named skill(s)")
-    .action(async (opts: { agent?: string; skill?: string[] }) => {
+    .action(async (opts: { agent?: string; docsDir?: string; since?: string; skill?: string[] }) => {
       const root = process.cwd();
-
-      const state = loadState(root);
-      if (!state) {
-        console.log("No previous run found. Run `docmaint init` first.");
-        return;
-      }
 
       const config = loadConfig(root);
       if (!config) {
@@ -35,81 +31,108 @@ export function registerUpdateCommand(program: Command) {
         return;
       }
 
+      const state = loadState(root);
+      if (!state && !opts.since) {
+        console.log("No previous run found. Run `docmaint init` first or pass `--since <commit>`.");
+        return;
+      }
+
       const allSkills = loadAllSkills(skillsDir);
+      let selectedSkills = allSkills;
 
       if (opts.skill) {
-        const unknown = opts.skill.filter((s) => !allSkills.some((sk) => sk.frontmatter.name === s));
+        const unknown = opts.skill.filter((name) => !allSkills.some((skill) => skill.frontmatter.name === name));
         if (unknown.length > 0) {
           console.error(`Unknown skill(s): ${unknown.join(", ")}`);
           process.exitCode = 1;
           return;
         }
+        selectedSkills = allSkills.filter((skill) => opts.skill!.includes(skill.frontmatter.name));
       }
 
       const agent = opts.agent ?? config.agent;
+      const docsDir = opts.docsDir ?? config.docs_dir;
       const backend = detectAgentBackend(agent);
 
       console.log(`Agent: ${agent}${backend ? ` (${backend})` : ""}`);
+      console.log(`Docs dir: ${docsDir}`);
 
       const repos: Record<string, { commit: string }> = {};
       const skillsSucceeded: string[] = [];
 
       for (const repo of config.repos) {
-        const repoPath = path.resolve(root, repo.path);
-        const repoName = repo.name ?? path.basename(repoPath);
-        const docsDir =
-          config.repos.length === 1 && repo.path === "."
-            ? config.docs_dir
-            : path.join(config.docs_dir, repoName);
-        const workingDir =
-          config.repos.length === 1 && repo.path === "."
-            ? repoPath
-            : root;
-        const lastCommit = state.last_run.repos[repo.path]?.commit;
+        const baselineSource = opts.since ? "--since" : "state";
+        const baselineInput = opts.since ?? state?.last_run.repos[repo.path]?.commit;
 
-        if (!lastCommit) {
+        if (!baselineInput) {
           console.log(`\nRepo ${repo.path}: no previous commit recorded, skipping. Run \`docmaint init\` first.`);
           continue;
         }
 
-        const changedFiles = getChangedFiles(repoPath, lastCommit);
-        repos[repo.path] = { commit: getCurrentCommit(repoPath) };
+        try {
+          const repoPath = path.resolve(root, repo.path);
+          const baselineCommit = resolveCommit(repoPath, baselineInput);
+          const repoName = repo.name ?? path.basename(repoPath);
+          const repoDocsDir =
+            config.repos.length === 1 && repo.path === "."
+              ? docsDir
+              : path.join(docsDir, repoName);
+          const workingDir =
+            config.repos.length === 1 && repo.path === "."
+              ? repoPath
+              : root;
+          const currentCommit = getCurrentCommit(repoPath);
+          const changedFiles = getChangedFiles(repoPath, baselineCommit);
+          const skills = opts.skill ? selectedSkills : matchSkills(allSkills, changedFiles);
 
-        if (changedFiles.length === 0) {
-          console.log(`\nRepo ${repo.path}: no changes since last run.`);
-          continue;
-        }
+          repos[repo.path] = { commit: currentCommit };
 
-        console.log(`\nRepo ${repo.path}: ${changedFiles.length} file(s) changed.`);
+          console.log(`\nRepo ${repo.path}:`);
+          console.log(`  Baseline: ${baselineCommit} (${baselineSource})`);
+          console.log(`  Current HEAD: ${currentCommit}`);
+          console.log(`  Docs dir: ${repoDocsDir}`);
 
-        // When --skill is given, run exactly those skills (skip file_patterns matching).
-        // Otherwise, filter by file_patterns (skills without file_patterns are on-demand only).
-        let skills;
-        if (opts.skill) {
-          skills = allSkills.filter((sk) => opts.skill!.includes(sk.frontmatter.name));
-        } else {
-          skills = matchSkills(allSkills, changedFiles);
-        }
-
-        if (skills.length === 0) {
-          console.log("No skills matched the changed files.");
-          continue;
-        }
-
-        for (const skill of skills) {
-          console.log(`Running skill: ${skill.frontmatter.name}`);
-          const prompt = buildUpdatePrompt(skill.body, repoName, repoPath, docsDir, changedFiles);
-          const result = await invokeAgent({
-            prompt,
-            workingDir,
-            agent,
-          });
-
-          if (result.exitCode !== 0) {
-            console.error(`Skill ${skill.frontmatter.name} failed (exit code ${result.exitCode})`);
-          } else {
-            skillsSucceeded.push(skill.frontmatter.name);
+          if (changedFiles.length === 0) {
+            console.log("  No changed files since baseline.");
+            continue;
           }
+
+          console.log(`  Changed files: ${changedFiles.length}`);
+
+          if (opts.skill) {
+            console.log(`  Skills to run: ${skills.map((skill) => skill.frontmatter.name).join(", ")} (selected via --skill)`);
+          } else if (skills.length === 0) {
+            console.log("  No skills matched the changed files.");
+            continue;
+          } else {
+            console.log(`  Skills to run: ${skills.map((skill) => skill.frontmatter.name).join(", ")}`);
+          }
+
+          for (const skill of skills) {
+            console.log(`Running skill: ${skill.frontmatter.name}`);
+            const prompt = buildUpdatePrompt(
+              skill.body,
+              repoName,
+              repoPath,
+              repoDocsDir,
+              changedFiles,
+            );
+            const result = await invokeAgent({
+              prompt,
+              workingDir,
+              agent,
+            });
+
+            if (result.exitCode !== 0) {
+              console.error(`Skill ${skill.frontmatter.name} failed (exit code ${result.exitCode})`);
+            } else {
+              skillsSucceeded.push(skill.frontmatter.name);
+            }
+          }
+        } catch {
+          console.error(`Repo ${repo.path}: baseline commit ${baselineInput} is not available.`);
+          process.exitCode = 1;
+          return;
         }
       }
 

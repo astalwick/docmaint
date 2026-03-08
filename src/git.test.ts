@@ -2,7 +2,7 @@ import { execSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { getCurrentCommit, getChangedFiles } from "./git.js";
+import { countCommitsAhead, getChangedFiles, getCurrentCommit, resolveCommit } from "./git.js";
 
 test("getCurrentCommit returns a 40-char hex hash", () => {
   const commit = getCurrentCommit(process.cwd());
@@ -43,5 +43,26 @@ describe("getChangedFiles", () => {
 
     const changed = getChangedFiles(tmp, first);
     expect(changed).toEqual([]);
+  });
+
+  test("resolveCommit accepts short hashes for existing commits", () => {
+    fs.writeFileSync(path.join(tmp, "a.txt"), "hello");
+    execSync("git add . && git commit -m first", { cwd: tmp });
+    const first = getCurrentCommit(tmp);
+
+    expect(resolveCommit(tmp, first.slice(0, 7))).toBe(first);
+  });
+
+  test("countCommitsAhead returns commit count from baseline to head", () => {
+    fs.writeFileSync(path.join(tmp, "a.txt"), "hello");
+    execSync("git add . && git commit -m first", { cwd: tmp });
+    const first = getCurrentCommit(tmp);
+
+    fs.writeFileSync(path.join(tmp, "b.txt"), "world");
+    execSync("git add . && git commit -m second", { cwd: tmp });
+    fs.writeFileSync(path.join(tmp, "c.txt"), "!", { encoding: "utf-8" });
+    execSync("git add . && git commit -m third", { cwd: tmp });
+
+    expect(countCommitsAhead(tmp, first, getCurrentCommit(tmp))).toBe(2);
   });
 });

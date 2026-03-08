@@ -50,52 +50,21 @@ export function buildUpdatePrompt(
   ].join("\n");
 }
 
-type AgentBackend = {
-  name: AgentBackendName;
-  matches: (binaryName: string) => boolean;
-  invoke: (opts: InvokeOpts) => Promise<{ exitCode: number }>;
-};
-
-const knownBackends: AgentBackend[] = [
-  {
-    name: "claude",
-    matches: (binaryName) => binaryName.includes("claude"),
-    invoke: invokeClaudeAgent,
-  },
-  {
-    name: "codex",
-    matches: (binaryName) => binaryName.includes("codex"),
-    invoke: invokeCodexAgent,
-  },
-];
-
 export function detectAgentBackend(agent: string): AgentBackendName | null {
   const binaryName = path.basename(agent).toLowerCase();
-  const backend = knownBackends.find((entry) => entry.matches(binaryName));
-  return backend?.name ?? null;
+  if (binaryName.includes("claude")) return "claude";
+  if (binaryName.includes("codex")) return "codex";
+  return null;
 }
 
-function readString(value: unknown): string | null {
-  return typeof value === "string" && value.length > 0 ? value : null;
-}
-
-function readObject(value: unknown): Record<string, unknown> | null {
-  return value && typeof value === "object" ? (value as Record<string, unknown>) : null;
-}
-
-function readToolInputPath(input: Record<string, unknown>): string | null {
-  return (
-    readString(input.file_path) ??
-    readString(input.path) ??
-    readString(input.target_file) ??
-    readString(input.target_notebook) ??
-    (Array.isArray(input.paths) ? readString(input.paths[0]) : null)
-  );
-}
-
-function summarizeToolUse(name: string, input: Record<string, unknown>): string {
+function summarizeClaudeToolUse(name: string, input: Record<string, unknown>): string {
   const lowerName = name.toLowerCase();
-  const toolPath = readToolInputPath(input);
+  const toolPath =
+    (typeof input.file_path === "string" && input.file_path) ||
+    (typeof input.path === "string" && input.path) ||
+    (typeof input.target_file === "string" && input.target_file) ||
+    (typeof input.target_notebook === "string" && input.target_notebook) ||
+    (Array.isArray(input.paths) && typeof input.paths[0] === "string" ? input.paths[0] : null);
 
   if (lowerName === "read") return toolPath ? `Reading ${toolPath}` : "Reading file";
   if (lowerName === "write") return toolPath ? `Writing ${toolPath}` : "Writing file";
@@ -105,47 +74,10 @@ function summarizeToolUse(name: string, input: Record<string, unknown>): string 
   return `Running ${name}`;
 }
 
-function printClaudeProgress(event: Record<string, unknown>, state: { lastLine: string }) {
-  const blocks: Record<string, unknown>[] = [];
-  const message = readObject(event.message);
-  const contentBlock = readObject(event.content_block);
-
-  if (message && Array.isArray(message.content)) {
-    for (const item of message.content) {
-      const block = readObject(item);
-      if (block) blocks.push(block);
-    }
-  }
-
-  if (Array.isArray(event.content)) {
-    for (const item of event.content) {
-      const block = readObject(item);
-      if (block) blocks.push(block);
-    }
-  }
-
-  if (contentBlock) {
-    blocks.push(contentBlock);
-  }
-
-  for (const block of blocks) {
-    if (block.type !== "tool_use") continue;
-    const name = readString(block.name);
-    const input = readObject(block.input);
-    if (!name || !input) continue;
-    const line = `  -> ${summarizeToolUse(name, input)}`;
-    if (line === state.lastLine) continue;
-    console.log(line);
-    state.lastLine = line;
-  }
-}
-
-function readClaudeFinalText(event: Record<string, unknown>): string {
-  const result = readString(event.result);
-  if (result) return result;
-
-  const delta = readObject(event.delta);
-  return readString(delta?.text) ?? "";
+function logProgress(line: string, state: { lastLine: string }) {
+  if (!line || line === state.lastLine) return;
+  console.log(line);
+  state.lastLine = line;
 }
 
 function summarizeCodexCommand(command: string): string {
@@ -172,30 +104,6 @@ function summarizeCodexCommand(command: string): string {
   return "Running shell";
 }
 
-function printCodexProgress(event: Record<string, unknown>, state: { lastLine: string }) {
-  if (event.type !== "item.started") return;
-
-  const item = readObject(event.item);
-  if (!item || item.type !== "command_execution") return;
-
-  const command = readString(item.command);
-  if (!command) return;
-
-  const line = `  -> ${summarizeCodexCommand(command)}`;
-  if (line === state.lastLine) return;
-  console.log(line);
-  state.lastLine = line;
-}
-
-function readCodexFinalText(event: Record<string, unknown>): string | null {
-  if (event.type !== "item.completed") return null;
-
-  const item = readObject(event.item);
-  if (!item || item.type !== "agent_message") return null;
-
-  return readString(item.text);
-}
-
 function invokeClaudeAgent(opts: InvokeOpts): Promise<{ exitCode: number }> {
   return new Promise((resolve) => {
     const child = spawn(opts.agent, [
@@ -219,23 +127,53 @@ function invokeClaudeAgent(opts: InvokeOpts): Promise<{ exitCode: number }> {
       child.stdout.pipe(parser);
 
       parser.on("data", (entry: { value: unknown }) => {
-        const event = readObject(entry.value);
-        if (!event) return;
+        if (!entry.value || typeof entry.value !== "object") return;
+        const event = entry.value as Record<string, unknown>;
+        const blocks: Record<string, unknown>[] = [];
 
-        printClaudeProgress(event, progress);
+        if (event.message && typeof event.message === "object") {
+          const message = event.message as Record<string, unknown>;
+          if (Array.isArray(message.content)) {
+            for (const item of message.content) {
+              if (item && typeof item === "object") {
+                blocks.push(item as Record<string, unknown>);
+              }
+            }
+          }
+        }
 
-        const result = readString(event.result);
-        if (result) {
-          finalText = result;
+        if (Array.isArray(event.content)) {
+          for (const item of event.content) {
+            if (item && typeof item === "object") {
+              blocks.push(item as Record<string, unknown>);
+            }
+          }
+        }
+
+        if (event.content_block && typeof event.content_block === "object") {
+          blocks.push(event.content_block as Record<string, unknown>);
+        }
+
+        for (const block of blocks) {
+          if (block.type !== "tool_use") continue;
+          if (typeof block.name !== "string" || !block.name) continue;
+          if (!block.input || typeof block.input !== "object") continue;
+          logProgress(`  -> ${summarizeClaudeToolUse(block.name, block.input as Record<string, unknown>)}`, progress);
+        }
+
+        if (typeof event.result === "string" && event.result) {
+          finalText = event.result;
           sawResult = true;
           return;
         }
 
         if (sawResult) return;
 
-        const text = readClaudeFinalText(event);
-        if (text) {
-          finalText += text;
+        if (event.delta && typeof event.delta === "object") {
+          const delta = event.delta as Record<string, unknown>;
+          if (typeof delta.text === "string" && delta.text) {
+            finalText += delta.text;
+          }
         }
       });
 
@@ -280,14 +218,21 @@ function invokeCodexAgent(opts: InvokeOpts): Promise<{ exitCode: number }> {
       child.stdout.pipe(parser);
 
       parser.on("data", (entry: { value: unknown }) => {
-        const event = readObject(entry.value);
-        if (!event) return;
+        if (!entry.value || typeof entry.value !== "object") return;
+        const event = entry.value as Record<string, unknown>;
 
-        printCodexProgress(event, progress);
+        if (event.type === "item.started" && event.item && typeof event.item === "object") {
+          const item = event.item as Record<string, unknown>;
+          if (item.type === "command_execution" && typeof item.command === "string" && item.command) {
+            logProgress(`  -> ${summarizeCodexCommand(item.command)}`, progress);
+          }
+        }
 
-        const text = readCodexFinalText(event);
-        if (text) {
-          finalText = text;
+        if (event.type === "item.completed" && event.item && typeof event.item === "object") {
+          const item = event.item as Record<string, unknown>;
+          if (item.type === "agent_message" && typeof item.text === "string" && item.text) {
+            finalText = item.text;
+          }
         }
       });
 
@@ -313,11 +258,9 @@ function invokeCodexAgent(opts: InvokeOpts): Promise<{ exitCode: number }> {
 export function invokeAgent(opts: InvokeOpts): Promise<{ exitCode: number }> {
   const backendName = detectAgentBackend(opts.agent);
 
-  if (!backendName) {
-    console.error(`Unsupported agent backend: ${opts.agent}. Supported backends: claude, codex.`);
-    return Promise.resolve({ exitCode: 1 });
-  }
+  if (backendName === "claude") return invokeClaudeAgent(opts);
+  if (backendName === "codex") return invokeCodexAgent(opts);
 
-  const backend = knownBackends.find((entry) => entry.name === backendName);
-  return backend ? backend.invoke(opts) : Promise.resolve({ exitCode: 1 });
+  console.error(`Unsupported agent backend: ${opts.agent}. Supported backends: claude, codex.`);
+  return Promise.resolve({ exitCode: 1 });
 }

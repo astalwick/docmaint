@@ -17,6 +17,12 @@ export type Skill = {
   body: string;
 };
 
+export type SkillMatch = {
+  skill: Skill;
+  matchedFiles: string[];
+  matchedPatterns: string[];
+};
+
 const SKILLS_DIR = "skills";
 
 // Built-in skills ship with the package at the repo root.
@@ -65,6 +71,34 @@ export function loadAllSkills(skillsDir: string): Skill[] {
     .map((name) => loadSkill(path.join(skillsDir, name)));
 }
 
+export function explainSkillMatches(skills: Skill[], changedFiles: string[]): SkillMatch[] {
+  const matches: SkillMatch[] = [];
+
+  for (const skill of skills) {
+    const patterns = skill.frontmatter.file_patterns;
+    if (!patterns) continue;
+
+    const matchedPatterns = patterns.filter((pattern) => {
+      const isMatch = picomatch(pattern);
+      return changedFiles.some((file) => isMatch(file));
+    });
+
+    if (matchedPatterns.length === 0) continue;
+
+    const matchedFiles = changedFiles.filter((file) => {
+      return matchedPatterns.some((pattern) => picomatch(pattern)(file));
+    });
+
+    matches.push({
+      skill,
+      matchedFiles,
+      matchedPatterns,
+    });
+  }
+
+  return matches;
+}
+
 export function matchSkills(skills: Skill[], changedFiles: string[]): Skill[] {
   return skills.filter((skill) => {
     if (!skill.frontmatter.file_patterns) return false;
@@ -73,18 +107,26 @@ export function matchSkills(skills: Skill[], changedFiles: string[]): Skill[] {
   });
 }
 
-export function copyBuiltinSkills(root: string) {
+export function copyBuiltinSkills(root: string): { added: string[]; skipped: string[] } {
   const src = builtinSkillsDir();
   const dest = projectSkillsDir(root);
   fs.mkdirSync(dest, { recursive: true });
+  const added: string[] = [];
+  const skipped: string[] = [];
 
   for (const name of fs.readdirSync(src)) {
     const srcSkill = path.join(src, name);
     const destSkill = path.join(dest, name);
 
     // Don't overwrite — user may have customized it.
-    if (fs.existsSync(destSkill)) continue;
+    if (fs.existsSync(destSkill)) {
+      skipped.push(name);
+      continue;
+    }
 
     fs.cpSync(srcSkill, destSkill, { recursive: true });
+    added.push(name);
   }
+
+  return { added, skipped };
 }

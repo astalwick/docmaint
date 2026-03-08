@@ -1,7 +1,15 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { loadSkill, listSkills, loadAllSkills, copyBuiltinSkills, matchSkills, projectSkillsDir } from "./skills.js";
+import {
+  copyBuiltinSkills,
+  explainSkillMatches,
+  listSkills,
+  loadAllSkills,
+  loadSkill,
+  matchSkills,
+  projectSkillsDir,
+} from "./skills.js";
 
 function makeTmpDir(): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), "docmaint-test-"));
@@ -117,15 +125,29 @@ describe("matchSkills", () => {
     const result = matchSkills(skills, ["anything.txt"]);
     expect(result).toHaveLength(1);
   });
+
+  test("explainSkillMatches reports matching files and patterns", () => {
+    const skills = [makeSkill("arch", ["src/**", "*.proto"])];
+    const result = explainSkillMatches(skills, ["src/cli.ts", "schema.proto", "README.md"]);
+
+    expect(result).toEqual([
+      {
+        skill: skills[0],
+        matchedFiles: ["src/cli.ts", "schema.proto"],
+        matchedPatterns: ["src/**", "*.proto"],
+      },
+    ]);
+  });
 });
 
 test("copyBuiltinSkills copies skills and does not overwrite existing ones", () => {
   const tmp = makeTmpDir();
 
   // First copy — should create at least one built-in skill
-  copyBuiltinSkills(tmp);
+  const first = copyBuiltinSkills(tmp);
   const copiedSkills = fs.readdirSync(projectSkillsDir(tmp));
   expect(copiedSkills.length).toBeGreaterThan(0);
+  expect(first.added.length).toBeGreaterThan(0);
 
   const skillPath = path.join(projectSkillsDir(tmp), copiedSkills[0], "SKILL.md");
   expect(fs.existsSync(skillPath)).toBe(true);
@@ -134,8 +156,9 @@ test("copyBuiltinSkills copies skills and does not overwrite existing ones", () 
   fs.writeFileSync(skillPath, "customized");
 
   // Second copy — should NOT overwrite
-  copyBuiltinSkills(tmp);
+  const second = copyBuiltinSkills(tmp);
   expect(fs.readFileSync(skillPath, "utf-8")).toBe("customized");
+  expect(second.skipped.length).toBe(copiedSkills.length);
 
   fs.rmSync(tmp, { recursive: true });
 });

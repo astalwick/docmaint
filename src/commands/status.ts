@@ -1,9 +1,10 @@
 import type { Command } from "commander";
+import fs from "node:fs";
+import path from "node:path";
 import { loadConfig } from "../config.js";
 import { loadState } from "../state.js";
-import { getCurrentCommit } from "../git.js";
-import { execSync } from "node:child_process";
-import path from "node:path";
+import { countCommitsAhead, getChangedFiles, getCurrentCommit, resolveCommit } from "../git.js";
+import { loadAllSkills, matchSkills, projectSkillsDir } from "../skills.js";
 
 export function registerStatusCommand(program: Command) {
   program
@@ -13,29 +14,66 @@ export function registerStatusCommand(program: Command) {
       const root = process.cwd();
       const config = loadConfig(root);
       const state = loadState(root);
+      const skillsDir = projectSkillsDir(root);
+
+      if (!config) {
+        console.log("No config found. Run `docmaint init` first.");
+        return;
+      }
 
       if (!state) {
         console.log("No previous run found. Run `docmaint init` first.");
         return;
       }
 
+      if (!fs.existsSync(skillsDir)) {
+        console.log("No skills directory found. Run `docmaint init` first.");
+        return;
+      }
+
+      const skills = loadAllSkills(skillsDir);
+
       console.log(`Last run: ${state.last_run.timestamp}`);
       console.log(`Skills run: ${state.last_run.skills_run.join(", ")}`);
 
-      for (const [repoPath, info] of Object.entries(state.last_run.repos)) {
-        const fullPath = path.resolve(root, repoPath);
-        const repo = config?.repos.find((entry) => entry.path === repoPath);
-        const currentCommit = getCurrentCommit(fullPath);
-        const ahead = execSync(
-          `git rev-list ${info.commit}..${currentCommit} --count`,
-          { cwd: fullPath, encoding: "utf-8" },
-        ).trim();
+      for (const repo of config.repos) {
+        const baselineInput = state.last_run.repos[repo.path]?.commit;
 
-        console.log(`\nRepo: ${repo?.name ?? path.basename(fullPath)}`);
-        console.log(`  Path:            ${repoPath}`);
-        console.log(`  Last documented: ${info.commit.slice(0, 7)}`);
-        console.log(`  Current HEAD:    ${currentCommit.slice(0, 7)}`);
-        console.log(`  Commits ahead:   ${ahead}`);
+        if (!baselineInput) {
+          console.log(`\nRepo ${repo.path}: no previous commit recorded.`);
+          continue;
+        }
+
+        try {
+          const repoPath = path.resolve(root, repo.path);
+          const baselineCommit = resolveCommit(repoPath, baselineInput);
+          const currentCommit = getCurrentCommit(repoPath);
+          const changedFiles = getChangedFiles(repoPath, baselineCommit);
+          const matchedSkills = matchSkills(skills, changedFiles);
+          const ahead = countCommitsAhead(repoPath, baselineCommit, currentCommit);
+
+          console.log(`\nRepo ${repo.path}:`);
+          console.log(`  Baseline: ${baselineCommit} (state)`);
+          console.log(`  Current HEAD: ${currentCommit}`);
+          console.log(`  Commits ahead: ${ahead}`);
+          console.log(`  Changed files: ${changedFiles.length}`);
+
+          if (changedFiles.length === 0) {
+            console.log("  No changed files since baseline.");
+            continue;
+          }
+
+          if (matchedSkills.length === 0) {
+            console.log("  No skills would run right now.");
+            continue;
+          }
+
+          console.log(`  Skills ready: ${matchedSkills.map((skill) => skill.frontmatter.name).join(", ")}`);
+        } catch {
+          console.log(`\nRepo ${repo.path}: baseline commit ${baselineInput} is not available.`);
+          process.exitCode = 1;
+          return;
+        }
       }
     });
 }
