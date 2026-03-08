@@ -29,11 +29,17 @@ export function projectSkillsDir(root: string): string {
 
 export function loadSkill(skillDir: string): Skill {
   const raw = fs.readFileSync(path.join(skillDir, "SKILL.md"), "utf-8");
-  const match = raw.match(/^---\n([\s\S]*?)\n---\n([\s\S]*)$/);
+  const normalized = raw.replace(/\r\n/g, "\n").trimStart();
+  const match = normalized.match(/^---\n([\s\S]*?)\n---\n?([\s\S]*)$/);
   if (!match) throw new Error(`Invalid SKILL.md in ${skillDir}: no frontmatter found`);
 
+  const fm = yaml.load(match[1]) as Record<string, unknown>;
+  if (!fm.name || !fm.description) {
+    throw new Error(`Invalid SKILL.md in ${skillDir}: frontmatter must have name and description`);
+  }
+
   return {
-    frontmatter: yaml.load(match[1]) as SkillFrontmatter,
+    frontmatter: fm as unknown as SkillFrontmatter,
     body: match[2].trim(),
   };
 }

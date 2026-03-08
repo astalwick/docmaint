@@ -42,6 +42,28 @@ test("listSkills returns empty array for missing directory", () => {
   expect(listSkills("/nonexistent/path")).toEqual([]);
 });
 
+test("loadSkill handles CRLF line endings and empty body", () => {
+  const tmp = makeTmpDir();
+  const skillDir = path.join(tmp, "crlf-skill");
+  fs.mkdirSync(skillDir, { recursive: true });
+  fs.writeFileSync(path.join(skillDir, "SKILL.md"), "---\r\nname: crlf\r\ndescription: Test.\r\n---\r\n");
+
+  const skill = loadSkill(skillDir);
+  expect(skill.frontmatter.name).toBe("crlf");
+  expect(skill.body).toBe("");
+
+  fs.rmSync(tmp, { recursive: true });
+});
+
+test("loadSkill throws on missing frontmatter fields", () => {
+  const tmp = makeTmpDir();
+  writeSkill(tmp, "bad-skill", "name: bad-skill", "body");
+
+  expect(() => loadSkill(path.join(tmp, "bad-skill"))).toThrow("must have name and description");
+
+  fs.rmSync(tmp, { recursive: true });
+});
+
 test("copyBuiltinSkills copies skills and does not overwrite existing ones", () => {
   const tmp = makeTmpDir();
 
