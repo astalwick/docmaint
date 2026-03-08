@@ -42,6 +42,13 @@ It is meant to answer a simple question:
 
 **What would it look like if documentation had its own maintainer loop?**
 
+Another way to say it:
+
+- Claude Code and Codex are the writing engines
+- `docmaint` is the repo-local control plane for documentation work
+
+The value is not "another way to run an agent." The value is giving a repository a shared, inspectable documentation workflow: what docs exist, how they are structured, what should update after a code change, and what state carries forward to the next run.
+
 ---
 
 ## Who it’s for

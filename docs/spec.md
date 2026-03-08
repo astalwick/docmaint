@@ -6,6 +6,8 @@
 
 It is a narrow tool for one job: keeping repository documentation useful and current.
 
+Claude Code and Codex already provide strong generic agent workflows: repo-aware chat, reusable commands, automation, and recurring execution. `docmaint` is useful when it adds the repo-specific layer those tools do not naturally provide on their own: project-owned skills, git-aware update scoping, stable docs output conventions, and persistent documentation state in the repo itself.
+
 ## Who it's for
 
 Developers who:

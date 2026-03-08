@@ -45,16 +45,27 @@ What to build:
 
 - Add `docmaint diff`.
 - Show per repo:
+  - baseline commit being compared, and whether it came from state or `--since`
   - changed files since baseline
   - matched skills
+  - why each skill matched:
+    - which changed files matched
+    - which `file_patterns` matched
+  - which target docs that skill may update
   - explicit note when nothing matches
-- Add `update --since <commit>` to override the stored baseline.
-- Reuse the same planning logic in `status` so it can show which skills would run right now.
-- Tighten update behavior so the baseline used for a run is explicit and predictable.
+- Add `update --since <commit>` to override the stored baseline for that run only.
+- Make `update --since` semantics explicit:
+  - planning and changed-file matching use the provided commit instead of `.docmaint/state.yaml`
+  - if the run succeeds, state still advances to the current HEAD, just like a normal update
+  - if the provided commit is invalid or not available in the repo, fail clearly before invoking the agent
+  - if there is no prior state but `--since` is provided, allow the run using that commit as the baseline
+- Reuse the same planning logic in `status` so it can show which skills would run right now from the stored baseline.
+- Tighten update behavior so the baseline used for a run is always printed before any agent work starts.
 
 Verification target:
 
 - A user can run `docmaint diff` and understand exactly what `update` would do before invoking the agent.
+- A user can run `docmaint update --since <commit>`, know exactly which baseline is being used, and still end with state updated to the new HEAD after a successful run.
 
 ## Phase 2: Runtime Overrides
 
@@ -132,6 +143,9 @@ Focus tests on:
 
 - `diff` output behavior for matching and non-matching skills
 - `update --since` baseline selection
+- `update --since` failure for invalid or unknown commits
+- `update --since` behavior when there is no prior state file
+- per-repo planning output when some repos have matches and others do not
 - per-run override behavior for `--agent` and `--docs-dir`
 - refresh-skills copying missing skills without overwriting customized ones
 
