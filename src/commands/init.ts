@@ -1,12 +1,14 @@
 import type { Command } from "commander";
 import { loadConfig, createDefaultConfig, configDir } from "../config.js";
-import { copyBuiltinSkills, listSkills, projectSkillsDir } from "../skills.js";
+import { copyBuiltinSkills, listSkills, loadSkill, projectSkillsDir } from "../skills.js";
+import { buildPrompt, invokeAgent } from "../agent.js";
+import path from "node:path";
 
 export function registerInitCommand(program: Command) {
   program
     .command("init")
     .description("Bootstrap documentation for a repository")
-    .action(() => {
+    .action(async () => {
       const root = process.cwd();
 
       let config = loadConfig(root);
@@ -18,11 +20,30 @@ export function registerInitCommand(program: Command) {
       }
 
       copyBuiltinSkills(root);
-      const skills = listSkills(projectSkillsDir(root));
+      const skillsDir = projectSkillsDir(root);
+      const skills = listSkills(skillsDir);
       console.log(`Skills: ${skills.map((s) => s.name).join(", ")}`);
 
-      console.log(`Agent: ${config.agent}`);
-      console.log(`Docs dir: ${config.docs_dir}`);
-      console.log(`Repos: ${config.repos.map((r) => r.path).join(", ")}`);
+      for (const repo of config.repos) {
+        const repoPath = path.resolve(root, repo.path);
+        console.log(`\nDocumenting ${repoPath}...`);
+
+        for (const skillInfo of skills) {
+          console.log(`Running skill: ${skillInfo.name}`);
+          const skill = loadSkill(path.join(skillsDir, skillInfo.name));
+          const prompt = buildPrompt(skill.body, config.docs_dir);
+          const result = await invokeAgent({
+            prompt,
+            workingDir: repoPath,
+            agent: config.agent,
+          });
+
+          if (result.exitCode !== 0) {
+            console.error(`Skill ${skillInfo.name} failed (exit code ${result.exitCode})`);
+          }
+        }
+      }
+
+      console.log("\nDone.");
     });
 }
