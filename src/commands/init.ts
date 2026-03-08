@@ -2,7 +2,7 @@ import type { Command } from "commander";
 import path from "node:path";
 import { loadConfig, createDefaultConfig, createMultiRepoConfig, configDir } from "../config.js";
 import { copyBuiltinSkills, loadAllSkills, projectSkillsDir } from "../skills.js";
-import { buildPrompt, invokeAgent } from "../agent.js";
+import { buildPrompt, detectAgentBackend, invokeAgent } from "../agent.js";
 import { writeState } from "../state.js";
 import { getCurrentCommit } from "../git.js";
 
@@ -11,8 +11,9 @@ export function registerInitCommand(program: Command) {
     .command("init")
     .description("Bootstrap documentation for a repository")
     .option("--repos <paths>", "Comma-separated repo paths")
+    .option("--agent <cli>", "Override which agent CLI to use for this run")
     .option("-s, --skill <name...>", "Run only the named skill(s)")
-    .action(async (opts: { repos?: string; skill?: string[] }) => {
+    .action(async (opts: { repos?: string; agent?: string; skill?: string[] }) => {
       const root = process.cwd();
 
       let config = loadConfig(root);
@@ -46,6 +47,10 @@ export function registerInitCommand(program: Command) {
         skills = allSkills.filter((sk) => opts.skill!.includes(sk.frontmatter.name));
       }
 
+      const agent = opts.agent ?? config.agent;
+      const backend = detectAgentBackend(agent);
+
+      console.log(`Agent: ${agent}${backend ? ` (${backend})` : ""}`);
       console.log(`Skills: ${skills.map((s) => s.frontmatter.name).join(", ")}`);
 
       // Capture commits before the agent runs — the agent has Bash access
@@ -77,7 +82,7 @@ export function registerInitCommand(program: Command) {
           const result = await invokeAgent({
             prompt,
             workingDir,
-            agent: config.agent,
+            agent,
           });
 
           if (result.exitCode !== 0) {

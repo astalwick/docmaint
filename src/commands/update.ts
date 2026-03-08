@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { loadConfig } from "../config.js";
 import { loadAllSkills, matchSkills, projectSkillsDir } from "../skills.js";
-import { buildUpdatePrompt, invokeAgent } from "../agent.js";
+import { buildUpdatePrompt, detectAgentBackend, invokeAgent } from "../agent.js";
 import { loadState, writeState } from "../state.js";
 import { getCurrentCommit, getChangedFiles } from "../git.js";
 
@@ -11,8 +11,9 @@ export function registerUpdateCommand(program: Command) {
   program
     .command("update")
     .description("Incrementally update docs based on what changed since the last run")
+    .option("--agent <cli>", "Override which agent CLI to use for this run")
     .option("-s, --skill <name...>", "Run only the named skill(s)")
-    .action(async (opts: { skill?: string[] }) => {
+    .action(async (opts: { agent?: string; skill?: string[] }) => {
       const root = process.cwd();
 
       const state = loadState(root);
@@ -44,6 +45,11 @@ export function registerUpdateCommand(program: Command) {
           return;
         }
       }
+
+      const agent = opts.agent ?? config.agent;
+      const backend = detectAgentBackend(agent);
+
+      console.log(`Agent: ${agent}${backend ? ` (${backend})` : ""}`);
 
       const repos: Record<string, { commit: string }> = {};
       const skillsSucceeded: string[] = [];
@@ -96,7 +102,7 @@ export function registerUpdateCommand(program: Command) {
           const result = await invokeAgent({
             prompt,
             workingDir,
-            agent: config.agent,
+            agent,
           });
 
           if (result.exitCode !== 0) {
