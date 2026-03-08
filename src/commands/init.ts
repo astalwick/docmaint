@@ -1,16 +1,17 @@
 import type { Command } from "commander";
+import path from "node:path";
 import { loadConfig, createDefaultConfig, configDir } from "../config.js";
-import { copyBuiltinSkills, listSkills, loadSkill, projectSkillsDir } from "../skills.js";
+import { copyBuiltinSkills, loadAllSkills, projectSkillsDir } from "../skills.js";
 import { buildPrompt, invokeAgent } from "../agent.js";
 import { writeState } from "../state.js";
 import { getCurrentCommit } from "../git.js";
-import path from "node:path";
 
 export function registerInitCommand(program: Command) {
   program
     .command("init")
     .description("Bootstrap documentation for a repository")
-    .action(async () => {
+    .option("-s, --skill <name...>", "Run only the named skill(s)")
+    .action(async (opts: { skill?: string[] }) => {
       const root = process.cwd();
 
       let config = loadConfig(root);
@@ -23,8 +24,20 @@ export function registerInitCommand(program: Command) {
 
       copyBuiltinSkills(root);
       const skillsDir = projectSkillsDir(root);
-      const skills = listSkills(skillsDir);
-      console.log(`Skills: ${skills.map((s) => s.name).join(", ")}`);
+      const allSkills = loadAllSkills(skillsDir);
+
+      let skills = allSkills;
+      if (opts.skill) {
+        const unknown = opts.skill.filter((s) => !allSkills.some((sk) => sk.frontmatter.name === s));
+        if (unknown.length > 0) {
+          console.error(`Unknown skill(s): ${unknown.join(", ")}`);
+          process.exitCode = 1;
+          return;
+        }
+        skills = allSkills.filter((sk) => opts.skill!.includes(sk.frontmatter.name));
+      }
+
+      console.log(`Skills: ${skills.map((s) => s.frontmatter.name).join(", ")}`);
 
       // Capture commits before the agent runs — the agent has Bash access
       // and could create commits, so we want the "before" state.
@@ -40,9 +53,8 @@ export function registerInitCommand(program: Command) {
         const repoPath = path.resolve(root, repo.path);
         console.log(`\nDocumenting ${repoPath}...`);
 
-        for (const skillInfo of skills) {
-          console.log(`Running skill: ${skillInfo.name}`);
-          const skill = loadSkill(path.join(skillsDir, skillInfo.name));
+        for (const skill of skills) {
+          console.log(`Running skill: ${skill.frontmatter.name}`);
           const prompt = buildPrompt(skill.body, config.docs_dir);
           const result = await invokeAgent({
             prompt,
@@ -51,9 +63,9 @@ export function registerInitCommand(program: Command) {
           });
 
           if (result.exitCode !== 0) {
-            console.error(`Skill ${skillInfo.name} failed (exit code ${result.exitCode})`);
+            console.error(`Skill ${skill.frontmatter.name} failed (exit code ${result.exitCode})`);
           } else {
-            skillsSucceeded.push(skillInfo.name);
+            skillsSucceeded.push(skill.frontmatter.name);
           }
         }
       }

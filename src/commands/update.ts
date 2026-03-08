@@ -2,7 +2,7 @@ import type { Command } from "commander";
 import fs from "node:fs";
 import path from "node:path";
 import { loadConfig } from "../config.js";
-import { loadSkill, matchSkills, projectSkillsDir } from "../skills.js";
+import { loadAllSkills, matchSkills, projectSkillsDir } from "../skills.js";
 import { buildUpdatePrompt, invokeAgent } from "../agent.js";
 import { loadState, writeState } from "../state.js";
 import { getCurrentCommit, getChangedFiles } from "../git.js";
@@ -11,7 +11,8 @@ export function registerUpdateCommand(program: Command) {
   program
     .command("update")
     .description("Incrementally update docs based on what changed since the last run")
-    .action(async () => {
+    .option("-s, --skill <name...>", "Run only the named skill(s)")
+    .action(async (opts: { skill?: string[] }) => {
       const root = process.cwd();
 
       const state = loadState(root);
@@ -31,6 +32,17 @@ export function registerUpdateCommand(program: Command) {
       if (!fs.existsSync(skillsDir)) {
         console.log("No skills directory found. Run `docmaint init` first.");
         return;
+      }
+
+      const allSkills = loadAllSkills(skillsDir);
+
+      if (opts.skill) {
+        const unknown = opts.skill.filter((s) => !allSkills.some((sk) => sk.frontmatter.name === s));
+        if (unknown.length > 0) {
+          console.error(`Unknown skill(s): ${unknown.join(", ")}`);
+          process.exitCode = 1;
+          return;
+        }
       }
 
       const repos: Record<string, { commit: string }> = {};
@@ -55,19 +67,21 @@ export function registerUpdateCommand(program: Command) {
 
         console.log(`\nRepo ${repo.path}: ${changedFiles.length} file(s) changed.`);
 
-        // Load all skills, then filter to those relevant to the changed files.
-        // Skills without file_patterns are on-demand only (use --skill to run them).
-        const allSkills = fs.readdirSync(skillsDir)
-          .filter((name) => fs.existsSync(path.join(skillsDir, name, "SKILL.md")))
-          .map((name) => loadSkill(path.join(skillsDir, name)));
-        const relevantSkills = matchSkills(allSkills, changedFiles);
+        // When --skill is given, run exactly those skills (skip file_patterns matching).
+        // Otherwise, filter by file_patterns (skills without file_patterns are on-demand only).
+        let skills;
+        if (opts.skill) {
+          skills = allSkills.filter((sk) => opts.skill!.includes(sk.frontmatter.name));
+        } else {
+          skills = matchSkills(allSkills, changedFiles);
+        }
 
-        if (relevantSkills.length === 0) {
+        if (skills.length === 0) {
           console.log("No skills matched the changed files.");
           continue;
         }
 
-        for (const skill of relevantSkills) {
+        for (const skill of skills) {
           console.log(`Running skill: ${skill.frontmatter.name}`);
           const prompt = buildUpdatePrompt(skill.body, config.docs_dir, changedFiles);
           const result = await invokeAgent({

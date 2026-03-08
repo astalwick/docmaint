@@ -58,6 +58,13 @@ export function listSkills(skillsDir: string): { name: string; description: stri
     });
 }
 
+export function loadAllSkills(skillsDir: string): Skill[] {
+  if (!fs.existsSync(skillsDir)) return [];
+  return fs.readdirSync(skillsDir)
+    .filter((name) => fs.existsSync(path.join(skillsDir, name, "SKILL.md")))
+    .map((name) => loadSkill(path.join(skillsDir, name)));
+}
+
 export function matchSkills(skills: Skill[], changedFiles: string[]): Skill[] {
   return skills.filter((skill) => {
     if (!skill.frontmatter.file_patterns) return false;

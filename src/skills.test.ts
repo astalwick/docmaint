@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { loadSkill, listSkills, copyBuiltinSkills, matchSkills, projectSkillsDir } from "./skills.js";
+import { loadSkill, listSkills, loadAllSkills, copyBuiltinSkills, matchSkills, projectSkillsDir } from "./skills.js";
 
 function makeTmpDir(): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), "docmaint-test-"));
@@ -62,6 +62,25 @@ test("loadSkill throws on missing frontmatter fields", () => {
   expect(() => loadSkill(path.join(tmp, "bad-skill"))).toThrow("must have name and description");
 
   fs.rmSync(tmp, { recursive: true });
+});
+
+test("loadAllSkills loads all skills and can be filtered by name", () => {
+  const tmp = makeTmpDir();
+  writeSkill(tmp, "alpha", "name: alpha\ndescription: A.\nallowed_targets: []\noutput_mode: create", "body");
+  writeSkill(tmp, "beta", "name: beta\ndescription: B.\nallowed_targets: []\noutput_mode: create", "body");
+  writeSkill(tmp, "gamma", "name: gamma\ndescription: C.\nallowed_targets: []\noutput_mode: create", "body");
+
+  const all = loadAllSkills(tmp);
+  expect(all).toHaveLength(3);
+
+  const filtered = all.filter((s) => ["alpha", "gamma"].includes(s.frontmatter.name));
+  expect(filtered.map((s) => s.frontmatter.name).sort()).toEqual(["alpha", "gamma"]);
+
+  fs.rmSync(tmp, { recursive: true });
+});
+
+test("loadAllSkills returns empty array for missing directory", () => {
+  expect(loadAllSkills("/nonexistent/path")).toEqual([]);
 });
 
 describe("matchSkills", () => {
