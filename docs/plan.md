@@ -1,303 +1,225 @@
-# docmaint — Implementation Plan
+# docmaint — Plan: Core Functionality
 
-Goal: get from zero code to `docmaint init` producing docs for a repo using Claude Code.
-
----
+Goal: get from "init works" to a self-maintaining documentation loop with focused skills and multi-repo support.
 
 ## Code philosophy
 
-This codebase should be simple enough that someone can read any file and immediately understand what it does. Write code like you're writing for a friend who will maintain it after you.
-
-- **No abstractions until the third use.** Don't create a helper, util, or base class until you've written the same thing three times. Three similar lines are better than a premature abstraction.
-- **No defensive coding against impossible states.** If config was just loaded from disk successfully, don't null-check it on the next line. Trust the code you just wrote.
-- **No enterprise patterns.** No dependency injection, no factory functions, no service layers, no "manager" classes. A function that does a thing is fine.
-- **Flat over nested.** A file with five exported functions beats a class hierarchy. A switch statement beats a strategy pattern.
-- **Short files.** If a file is getting long, split it by domain, not by architectural layer. `config.ts` and `skills.ts` — not `services/ConfigService.ts` and `repositories/ConfigRepository.ts`.
-- **Obvious names.** `loadConfig`, `invokeAgent`, `listSkills`. Not `ConfigurationManager.getInstance().resolve()`.
-- **Dependencies are fine if they earn their keep.** Don't reimplement yaml parsing or CLI arg handling. But don't pull in a library for something a ten-line function handles.
-- **No speculative generality.** Don't build for hypothetical future requirements. When multi-repo arrives, we'll adapt the code then. The only concession is keeping data shapes extensible (e.g. `repos` is an array even in single-repo mode).
-
-The aspiration: someone reads `src/commands/init.ts` and thinks "oh, that's all it does?" Yes. That's all it does.
+Same as before. Read `AGENTS.md`. Keep it simple, keep it flat, don't over-engineer.
 
 ---
 
-## Phase 0: Project skeleton
+## Phase 1: `update` command
 
-The CLI starts and prints help. Nothing else.
-
-### What gets built
-
-```
-docmaint/
-  src/
-    cli.ts              # entry point, commander setup
-    commands/           # one file per command
-      init.ts           # stub that prints "not yet implemented"
-  package.json
-  tsconfig.json
-  .gitignore
-```
-
-### Details
-
-- `npm init`, install typescript, commander, tsx (dev)
-- `tsconfig.json`: ESM, Node 20+, strict mode, outDir `dist/`
-- `package.json` bin entry: `"docmaint": "./dist/cli.js"`
-- `npm run build` compiles, `npm link` makes `docmaint` available
-- `npm run dev` runs via `tsx` for fast iteration
-
-### Verify
-
-```bash
-npm run build && npm link
-docmaint --help        # shows help with "init" listed
-docmaint init          # prints "not yet implemented"
-```
-
----
-
-## Phase 1: Jest setup
-
-Tests run. One trivial test to prove the harness works.
-
-### What gets built
-
-```
-jest.config.ts
-src/
-  cli.test.ts           # test that cli module loads without error
-```
-
-### Details
-
-- Install jest, ts-jest, @types/jest
-- `jest.config.ts` using ts-jest with ESM
-- `npm test` runs jest
-- One test: import cli module, assert it exports something
-
-### Verify
-
-```bash
-npm test               # 1 test passes
-```
-
----
-
-## Phase 2: Config and `.docmaint/` scaffolding
-
-`docmaint init` creates the `.docmaint/` directory with a default config.
+The self-maintaining loop. Without this, docmaint is a one-shot doc generator.
 
 ### What gets built
 
 ```
 src/
-  config.ts             # load/create config
+  git.ts                # add getChangedFiles(repoPath, sinceCommit)
+  agent.ts              # add buildUpdatePrompt (includes diff context)
   commands/
-    init.ts             # updated: creates .docmaint/ and config.yaml
+    update.ts           # the update command
 ```
 
 ### Details
 
-- Define the config shape as a TypeScript type:
-  ```ts
-  type Config = {
-    agent: string          // "claude"
-    docs_dir: string       // "dmdocs/"
-    repos: { path: string; name?: string }[]
-  }
-  ```
-- `loadConfig()`: read `.docmaint/config.yaml` if it exists, return parsed config
-- `createDefaultConfig()`: write a default config.yaml (agent: claude, docs_dir: dmdocs/, repos: [{ path: "." }])
-- `init` command: if no `.docmaint/` exists, create it and write default config. If it already exists, load it and continue.
-- Use a small yaml library (js-yaml)
+- `git.ts` gets `getChangedFiles(repoPath, sinceCommit)`: runs `git diff <commit>..HEAD --name-only`, returns string array.
+- `agent.ts` gets `buildUpdatePrompt(skillBody, docsDir, changedFiles)`: like `buildPrompt` but includes "here are the files that changed since the last documentation run" and the changed file list. Tells the agent to update existing docs, not rewrite from scratch.
+- `update` command:
+  1. Load config and state.
+  2. If no state, print "no previous run, use `docmaint init`" and exit.
+  3. For each repo, get changed files since the last-run commit.
+  4. If nothing changed, say so and skip.
+  5. Run all skills (for now — `file_patterns` matching comes in Phase 2).
+  6. Update state with new commit.
+- Register in `cli.ts`.
+
+For now, with only the "everything" skill and no `file_patterns`, every update runs every skill. That's fine — the agent gets the changed file list and scopes its own work. The skill instructions already say to update rather than rewrite.
 
 ### Tests
 
-- `config.test.ts`: createDefaultConfig writes valid yaml, loadConfig round-trips correctly, loadConfig returns defaults when file missing
+- `git.test.ts`: `getChangedFiles` returns an array of file paths (integration test: make a temp repo, commit a file, commit another, diff between them).
+- `agent.test.ts`: `buildUpdatePrompt` includes changed files in output.
 
 ### Verify
 
 ```bash
-docmaint init          # creates .docmaint/config.yaml
-cat .docmaint/config.yaml  # shows sensible defaults
-docmaint init          # runs again without error (idempotent)
+docmaint init           # generate initial docs
+# ... make some code changes, commit ...
+docmaint update         # updates docs based on what changed
+docmaint status         # shows 0 commits ahead
 ```
 
 ---
 
-## Phase 3: Built-in skill loading
+## Phase 2: Focused skills with `file_patterns`
 
-`docmaint init` copies the default "everything" skill into `.docmaint/skills/` and `docmaint ls` shows it.
+Break "everything" into real skills. Add `file_patterns` so `update` only runs skills relevant to what changed.
+
+### What gets built
+
+```
+skills/
+  repo-summary/SKILL.md
+  architecture-overview/SKILL.md
+  shared-patterns/SKILL.md
+src/
+  skills.ts             # add matchSkills(skills, changedFiles)
+  commands/
+    update.ts           # use matchSkills instead of running everything
+```
+
+### Details
+
+- Write three focused skills with `file_patterns` in frontmatter:
+  - `repo-summary` — overview and onboarding. `file_patterns: ["*"]` (always relevant).
+  - `architecture-overview` — major subsystems, boundaries, flows. `file_patterns: ["src/**", "lib/**", "services/**", "*.proto", "*.graphql"]`.
+  - `shared-patterns` — recurring conventions. `file_patterns: ["src/**", "lib/**"]`.
+- Keep `everything` as-is — it's still useful as a quick "just document the whole thing" option.
+- Add `file_patterns` to `SkillFrontmatter` type (optional field).
+- `matchSkills(skills, changedFiles)`: for each skill, if `file_patterns` is set, check if any changed file matches any pattern. If `file_patterns` is not set, the skill is always relevant. Use a glob matching library (micromatch or picomatch — they're tiny).
+- `update` command uses `matchSkills` to filter which skills to run.
+- `init` still runs all skills (it's a full generation pass).
+- Update `copyBuiltinSkills` — new skills get copied on next `init`. Existing ones are not overwritten.
+
+### Tests
+
+- `skills.test.ts`: `matchSkills` correctly matches changed files against `file_patterns`. Skills without `file_patterns` always match. Skills with non-matching patterns are excluded.
+
+### Verify
+
+```bash
+docmaint init                    # copies new focused skills
+docmaint ls                      # shows everything, repo-summary, architecture-overview, shared-patterns
+# ... change a .ts file in src/, commit ...
+docmaint update                  # runs architecture-overview and shared-patterns, skips everything
+docmaint status                  # 0 commits ahead
+```
+
+---
+
+## Phase 3: `--skill` flag
+
+Let users choose which skill to run.
 
 ### What gets built
 
 ```
 src/
-  skills.ts             # load/copy skills
   commands/
-    ls.ts               # list available skills
-skills/                 # built-in skill source (ships with package)
-  everything/
-    SKILL.md
+    init.ts             # add --skill flag
+    update.ts           # add --skill flag
 ```
 
 ### Details
 
-- Built-in skills live in `skills/` at the package root. They are copied into `.docmaint/skills/` on first `init`.
-- If `.docmaint/skills/` already has a skill with the same name, don't overwrite (user may have customized it).
-- `loadSkill(name)`: read and parse SKILL.md — split frontmatter (yaml) from body (markdown).
-- `listSkills()`: scan `.docmaint/skills/*/SKILL.md`, return names + descriptions from frontmatter.
-- `ls` command: print skill names and descriptions.
-- Write the "everything" skill SKILL.md:
-
-  **Frontmatter:**
-  ```yaml
-  name: everything
-  description: Comprehensive documentation for the entire repository.
-  allowed_targets:
-    - "dmdocs/**/*.md"
-  output_mode: create
-  ```
-
-  **Body:** Instructions that tell the agent to produce a set of docs covering:
-  - Repository overview and purpose (what is this, what does it do, how do you get started)
-  - Architecture and major subsystems (how is the code organized, what are the main components)
-  - Key patterns and conventions (what idioms/patterns show up repeatedly)
-  - Important data/control flows (how does a request/event move through the system)
-  - External dependencies and integrations
-  - Anything else a new developer would need to be productive
-
-  The skill should instruct the agent to create multiple files under `dmdocs/` with a structure it determines is appropriate for the repo, and to produce a top-level `dmdocs/index.md` that links to everything.
+- Both `init` and `update` get `--skill <name>` option (repeatable via commander's `.option('-s, --skill <name...>')`).
+- When specified, only run the named skill(s). Skip `file_patterns` matching for `update` — the user is explicitly asking for it.
+- If the skill name doesn't exist, print an error and exit.
 
 ### Tests
 
-- `skills.test.ts`: loadSkill parses frontmatter and body correctly, listSkills finds skills in a directory, built-in skill copies without overwriting existing
+- Test that skill filtering works: given a list of skills and a filter, only the named skills are returned.
 
 ### Verify
 
 ```bash
-docmaint init          # creates .docmaint/skills/everything/SKILL.md
-docmaint ls            # prints: everything    Comprehensive documentation...
-cat .docmaint/skills/everything/SKILL.md  # readable skill file
+docmaint init --skill repo-summary         # only runs repo-summary
+docmaint update --skill architecture-overview  # only runs architecture-overview
+docmaint init --skill nonexistent          # prints error
 ```
 
 ---
 
-## Phase 4: Agent invocation
+## Phase 4: Multi-repo support
 
-`docmaint init` actually shells out to Claude Code and produces documentation.
+The hackathon scenario: point docmaint at multiple repos and get docs for all of them.
 
 ### What gets built
 
 ```
 src/
-  agent.ts              # agent CLI abstraction
   commands/
-    init.ts             # updated: assembles prompt, invokes agent
+    init.ts             # add --repos flag, per-repo orchestration
+    update.ts           # per-repo diffing and skill runs
+    status.ts           # per-repo status display
 ```
 
 ### Details
 
-- `agent.ts` exports a function:
-  ```ts
-  function invokeAgent(opts: {
-    prompt: string
-    workingDir: string
-    agent: string        // "claude" for now
-  }): Promise<{ exitCode: number }>
-  ```
-- Implementation: spawn `claude` with `-p` flag, pass the assembled prompt, `--allowedTools` for Read/Edit/Write/Glob/Grep, inherit stdio so the user sees progress.
-- Prompt assembly in `init.ts`:
-  1. System context: "You are documenting the repository at <path>. Write documentation files under <docs_dir>/."
-  2. Skill body: the full markdown body from SKILL.md
-  3. Constraints from frontmatter: allowed targets, output mode
-  4. Instruction to create `<docs_dir>/index.md` linking to all generated docs
-- `init` runs the agent for each skill (just "everything" for now). One skill = one agent invocation.
-- The agent operates in the repo's working directory with full read access.
+- `init` gets `--repos <paths>` flag. Comma-separated paths. When provided:
+  - Creates config with those repos listed (each path resolved, name derived from directory name).
+  - Runs skills against each repo, with the prompt telling the agent which repo it's documenting and where to put the docs (e.g. `dmdocs/<repo-name>/`).
+- `update` already loops over `config.repos` and diffs each independently — this mostly works already. The main change is making the prompt repo-aware so the agent writes docs in the right place.
+- `status` already shows per-repo state — may need minor formatting tweaks.
+- Prompt assembly needs to be repo-aware: "You are documenting the repository '<name>' at <path>. Write docs under `dmdocs/<name>/`."
+- Each repo gets its own subdirectory under `docs_dir` when in multi-repo mode. Single-repo mode (one repo with path `.`) writes directly to `docs_dir` as before.
 
 ### Tests
 
-- `agent.test.ts`: test prompt assembly (unit test, no actual agent call). Test that the spawn command is constructed correctly (mock child_process.spawn).
+- Test that prompt assembly includes repo name and correct docs subdirectory.
+- Test that multi-repo config is created correctly from `--repos` flag.
 
 ### Verify
 
 ```bash
-docmaint init          # Claude Code runs, reads the repo, writes docs
-ls dmdocs/             # documentation files exist
-cat dmdocs/index.md    # links to generated docs
+# Set up two repos side by side
+docmaint init --repos ../some-service,../other-service
+cat .docmaint/config.yaml   # shows both repos
+ls dmdocs/                   # subdirectories for each repo
+docmaint status              # shows per-repo commit tracking
 ```
-
-This is the milestone: the basic documenting loop works.
 
 ---
 
-## Phase 5: State tracking
+## Phase 5: Streaming progress
 
-`docmaint init` records what it did. `docmaint status` shows the current state.
+Show what the agent is doing instead of sitting silent.
 
 ### What gets built
 
 ```
 src/
-  state.ts              # read/write state.yaml
-  git.ts                # git helpers (current commit, diff)
-  commands/
-    status.ts           # show current state
+  agent.ts              # switch to stream-json, parse events, print progress
 ```
 
 ### Details
 
-- `git.ts`:
-  - `getCurrentCommit(repoPath)`: run `git rev-parse HEAD`, return hash
-  - (Other git helpers like `getChangedFiles` will be added when `update` is built)
-- `state.ts`:
-  - State shape:
-    ```ts
-    type State = {
-      last_run: {
-        timestamp: string
-        repos: Record<string, { commit: string }>
-        skills_run: string[]
-      }
-    }
-    ```
-  - `writeState(state)`: write `.docmaint/state.yaml`
-  - `loadState()`: read and parse, return null if missing
-- `init` command: after agent finishes, write state with current commit and timestamp.
-- `status` command:
-  - Load state, show last run info
-  - Show current HEAD vs last-run commit
-  - Show how many commits ahead
+- Change `invokeAgent` to use `--output-format stream-json` instead of inheriting stdio.
+- Parse the JSON event stream line by line.
+- Print a simple progress line for interesting events (tool calls like Read, Write, Edit — showing the file path).
+- Print the agent's final text response at the end.
+- Keep the same interface: `invokeAgent` still takes the same opts and returns `{ exitCode }`.
+
+This is a contained change — only `agent.ts` changes, nothing else needs to know about it.
 
 ### Tests
 
-- `state.test.ts`: writeState/loadState round-trip, loadState returns null for missing file
-- `git.test.ts`: getCurrentCommit returns a hash string (integration test against this repo)
+- Hard to unit test streaming behavior. Manual verification is fine here.
 
 ### Verify
 
 ```bash
-docmaint init          # runs, writes state
-cat .docmaint/state.yaml  # shows commit, timestamp, skills_run
-docmaint status        # shows last run info, current HEAD
-# make a commit
-docmaint status        # shows "1 commit ahead"
+docmaint init --skill repo-summary
+# Should show something like:
+#   Running skill: repo-summary
+#     → Reading src/cli.ts
+#     → Reading src/config.ts
+#     → Writing dmdocs/overview.md
+#   Done.
 ```
 
 ---
 
 ## What's deferred
 
-Everything else from the spec is deferred beyond this plan:
-
-- `update` command (needs diff-based skill matching)
 - `diff` command
-- `--repos` flag / multi-repo mode
-- `--skill` flag for selective runs
-- `--dry-run`
-- Multiple skills (architecture-overview, subsystem-deep-dive, etc.)
-- Skill `file_patterns` matching
-- Custom docs_dir via CLI flag
-- Codex / other agent backends
-
-These are all straightforward to add on top of what this plan builds. The important structural decisions (config shape, skill format, agent abstraction, state tracking, repo-as-array even in single-repo mode) are made here so those features slot in without refactoring.
+- `--dry-run` flag
+- `--agent` flag (override agent CLI)
+- `--docs-dir` flag (override output location)
+- `--since` flag (override baseline commit for update)
+- `service-interactions` skill (multi-repo cross-cutting skill)
+- `subsystem-deep-dive` skill (needs per-subsystem invocation logic)
+- `ls --detail` flag
+- Richer `status` output (changed file counts, which skills would run)
