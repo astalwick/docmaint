@@ -38,7 +38,12 @@ export function registerUpdateCommand(program: Command) {
       }
 
       const allSkills = loadAllSkills(skillsDir);
+      if (allSkills.length === 0) {
+        console.log("No skills found. Run `docmaint init` or `docmaint refresh-skills`.");
+        return;
+      }
       let selectedSkills = allSkills;
+      let hadSkillFailures = false;
 
       if (opts.skill) {
         const unknown = opts.skill.filter((name) => !allSkills.some((skill) => skill.frontmatter.name === name));
@@ -125,6 +130,7 @@ export function registerUpdateCommand(program: Command) {
 
             if (result.exitCode !== 0) {
               console.error(`Skill ${skill.frontmatter.name} failed (exit code ${result.exitCode})`);
+              hadSkillFailures = true;
             } else {
               skillsSucceeded.push(skill.frontmatter.name);
             }
@@ -143,6 +149,10 @@ export function registerUpdateCommand(program: Command) {
           skills_run: skillsSucceeded,
         },
       });
+
+      if (hadSkillFailures) {
+        process.exitCode = 1;
+      }
 
       console.log("\nDone.");
     });

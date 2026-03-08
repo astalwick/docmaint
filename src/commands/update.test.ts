@@ -159,3 +159,25 @@ test("update fails before invoking the agent when --since is invalid", async () 
   expect(writeStateMock).not.toHaveBeenCalled();
   expect(console.error).toHaveBeenCalledWith("Repo .: baseline commit missing is not available.");
 });
+
+test("update exits early when no skills are available", async () => {
+  const program = new Command();
+  registerUpdateCommand(program);
+  loadAllSkillsMock.mockReturnValue([]);
+
+  await program.parseAsync(["node", "docmaint", "update"], { from: "node" });
+
+  expect(console.log).toHaveBeenCalledWith("No skills found. Run `docmaint init` or `docmaint refresh-skills`.");
+  expect(invokeAgentMock).not.toHaveBeenCalled();
+  expect(writeStateMock).not.toHaveBeenCalled();
+});
+
+test("update sets non-zero exit code when a skill fails", async () => {
+  const program = new Command();
+  registerUpdateCommand(program);
+  invokeAgentMock.mockImplementation(async () => ({ exitCode: 2 }));
+
+  await program.parseAsync(["node", "docmaint", "update"], { from: "node" });
+
+  expect(process.exitCode).toBe(1);
+});

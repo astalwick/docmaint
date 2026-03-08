@@ -74,12 +74,6 @@ function summarizeClaudeToolUse(name: string, input: Record<string, unknown>): s
   return `Running ${name}`;
 }
 
-function logProgress(line: string, state: { lastLine: string }) {
-  if (!line || line === state.lastLine) return;
-  console.log(line);
-  state.lastLine = line;
-}
-
 function summarizeCodexCommand(command: string): string {
   const lowerCommand = command.toLowerCase();
 
@@ -118,7 +112,7 @@ function invokeClaudeAgent(opts: InvokeOpts): Promise<{ exitCode: number }> {
 
     let finalText = "";
     let sawResult = false;
-    const progress = { lastLine: "" };
+    let lastProgressLine = "";
 
     child.stderr?.pipe(process.stderr);
 
@@ -158,7 +152,11 @@ function invokeClaudeAgent(opts: InvokeOpts): Promise<{ exitCode: number }> {
           if (block.type !== "tool_use") continue;
           if (typeof block.name !== "string" || !block.name) continue;
           if (!block.input || typeof block.input !== "object") continue;
-          logProgress(`  -> ${summarizeClaudeToolUse(block.name, block.input as Record<string, unknown>)}`, progress);
+          const line = `  -> ${summarizeClaudeToolUse(block.name, block.input as Record<string, unknown>)}`;
+          if (line && line !== lastProgressLine) {
+            console.log(line);
+            lastProgressLine = line;
+          }
         }
 
         if (typeof event.result === "string" && event.result) {
@@ -209,7 +207,7 @@ function invokeCodexAgent(opts: InvokeOpts): Promise<{ exitCode: number }> {
     });
 
     let finalText = "";
-    const progress = { lastLine: "" };
+    let lastProgressLine = "";
 
     child.stderr?.pipe(process.stderr);
 
@@ -224,7 +222,11 @@ function invokeCodexAgent(opts: InvokeOpts): Promise<{ exitCode: number }> {
         if (event.type === "item.started" && event.item && typeof event.item === "object") {
           const item = event.item as Record<string, unknown>;
           if (item.type === "command_execution" && typeof item.command === "string" && item.command) {
-            logProgress(`  -> ${summarizeCodexCommand(item.command)}`, progress);
+            const line = `  -> ${summarizeCodexCommand(item.command)}`;
+            if (line && line !== lastProgressLine) {
+              console.log(line);
+              lastProgressLine = line;
+            }
           }
         }
 

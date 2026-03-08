@@ -34,6 +34,10 @@ export function registerDiffCommand(program: Command) {
       }
 
       const skills = loadAllSkills(skillsDir);
+      if (skills.length === 0) {
+        console.log("No skills found. Run `docmaint init` or `docmaint refresh-skills`.");
+        return;
+      }
       const docsDir = opts.docsDir ?? config.docs_dir;
 
       console.log(`Docs dir: ${docsDir}`);
@@ -58,6 +62,7 @@ export function registerDiffCommand(program: Command) {
           const currentCommit = getCurrentCommit(repoPath);
           const changedFiles = getChangedFiles(repoPath, baselineCommit);
           const matchedSkills = explainSkillMatches(skills, changedFiles);
+          const onDemandSkills = skills.filter((skill) => !skill.frontmatter.file_patterns);
 
           console.log(`\nRepo ${repo.path}:`);
           console.log(`  Baseline: ${baselineCommit} (${baselineSource})`);
@@ -67,6 +72,11 @@ export function registerDiffCommand(program: Command) {
           if (changedFiles.length === 0) {
             console.log("  No changed files since baseline.");
             console.log("  No skills matched.");
+            if (onDemandSkills.length > 0) {
+              console.log(
+                `  On-demand only skills (no file_patterns): ${onDemandSkills.map((skill) => skill.frontmatter.name).join(", ")}`,
+              );
+            }
             continue;
           }
 
@@ -77,6 +87,11 @@ export function registerDiffCommand(program: Command) {
 
           if (matchedSkills.length === 0) {
             console.log("  No skills matched the changed files.");
+            if (onDemandSkills.length > 0) {
+              console.log(
+                `  On-demand only skills (no file_patterns): ${onDemandSkills.map((skill) => skill.frontmatter.name).join(", ")}`,
+              );
+            }
             continue;
           }
 
@@ -86,6 +101,11 @@ export function registerDiffCommand(program: Command) {
             console.log(`      files: ${entry.matchedFiles.join(", ")}`);
             console.log(`      file_patterns: ${entry.matchedPatterns.join(", ")}`);
             console.log(`      targets: ${entry.skill.frontmatter.allowed_targets.join(", ")}`);
+          }
+          if (onDemandSkills.length > 0) {
+            console.log(
+              `  On-demand only skills (no file_patterns): ${onDemandSkills.map((skill) => skill.frontmatter.name).join(", ")}`,
+            );
           }
         } catch {
           console.error(`Repo ${repo.path}: baseline commit ${baselineInput} is not available.`);

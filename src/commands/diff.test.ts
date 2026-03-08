@@ -68,7 +68,12 @@ beforeEach(() => {
     },
   });
   projectSkillsDirMock.mockReturnValue(path.join(root, ".docmaint", "skills"));
-  loadAllSkillsMock.mockReturnValue([]);
+  loadAllSkillsMock.mockReturnValue([
+    {
+      frontmatter: { name: "skill-a", allowed_targets: ["dmdocs/overview.md"], file_patterns: ["src/**"] },
+      body: "# Skill",
+    },
+  ]);
   getChangedFilesMock.mockReturnValue(["src/cli.ts"]);
   getCurrentCommitMock.mockReturnValue("def456");
   resolveCommitMock.mockReturnValue("abc123-resolved");
@@ -112,4 +117,30 @@ test("diff is explicit when nothing matches", async () => {
   await program.parseAsync(["node", "docmaint", "diff"], { from: "node" });
 
   expect(console.log).toHaveBeenCalledWith("  No skills matched the changed files.");
+});
+
+test("diff reports on-demand-only skills with no file_patterns", async () => {
+  const program = new Command();
+  registerDiffCommand(program);
+  loadAllSkillsMock.mockReturnValue([
+    {
+      frontmatter: { name: "manual-skill", allowed_targets: ["dmdocs/manual.md"] },
+      body: "# Manual",
+    },
+  ]);
+  explainSkillMatchesMock.mockReturnValue([]);
+
+  await program.parseAsync(["node", "docmaint", "diff"], { from: "node" });
+
+  expect(console.log).toHaveBeenCalledWith("  On-demand only skills (no file_patterns): manual-skill");
+});
+
+test("diff exits early when no skills are available", async () => {
+  const program = new Command();
+  registerDiffCommand(program);
+  loadAllSkillsMock.mockReturnValue([]);
+
+  await program.parseAsync(["node", "docmaint", "diff"], { from: "node" });
+
+  expect(console.log).toHaveBeenCalledWith("No skills found. Run `docmaint init` or `docmaint refresh-skills`.");
 });
