@@ -2,6 +2,8 @@ import type { Command } from "commander";
 import { loadConfig, createDefaultConfig, configDir } from "../config.js";
 import { copyBuiltinSkills, listSkills, loadSkill, projectSkillsDir } from "../skills.js";
 import { buildPrompt, invokeAgent } from "../agent.js";
+import { writeState } from "../state.js";
+import { getCurrentCommit } from "../git.js";
 import path from "node:path";
 
 export function registerInitCommand(program: Command) {
@@ -43,6 +45,20 @@ export function registerInitCommand(program: Command) {
           }
         }
       }
+
+      const repos: Record<string, { commit: string }> = {};
+      for (const repo of config.repos) {
+        const repoPath = path.resolve(root, repo.path);
+        repos[repo.path] = { commit: getCurrentCommit(repoPath) };
+      }
+
+      writeState(root, {
+        last_run: {
+          timestamp: new Date().toISOString(),
+          repos,
+          skills_run: skills.map((s) => s.name),
+        },
+      });
 
       console.log("\nDone.");
     });

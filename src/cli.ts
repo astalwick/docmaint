@@ -3,6 +3,7 @@
 import { Command } from "commander";
 import { registerInitCommand } from "./commands/init.js";
 import { registerLsCommand } from "./commands/ls.js";
+import { registerStatusCommand } from "./commands/status.js";
 
 const program = new Command();
 
@@ -13,5 +14,6 @@ program
 
 registerInitCommand(program);
 registerLsCommand(program);
+registerStatusCommand(program);
 
 program.parse();
