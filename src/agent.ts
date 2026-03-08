@@ -1,4 +1,9 @@
 import { spawn } from "node:child_process";
+import { createRequire } from "node:module";
+import path from "node:path";
+
+const require = createRequire(import.meta.url);
+const JsonlParser = require("stream-json/jsonl/Parser.js");
 
 export type InvokeOpts = {
   prompt: string;
@@ -43,7 +48,149 @@ export function buildUpdatePrompt(
   ].join("\n");
 }
 
+function isClaudeAgent(agent: string): boolean {
+  return path.basename(agent).toLowerCase().includes("claude");
+}
+
+function readString(value: unknown): string | null {
+  return typeof value === "string" && value.length > 0 ? value : null;
+}
+
+function readObject(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === "object" ? (value as Record<string, unknown>) : null;
+}
+
+function readToolInputPath(input: Record<string, unknown>): string | null {
+  return (
+    readString(input.file_path) ??
+    readString(input.path) ??
+    readString(input.target_file) ??
+    readString(input.target_notebook) ??
+    (Array.isArray(input.paths) ? readString(input.paths[0]) : null)
+  );
+}
+
+function summarizeToolUse(name: string, input: Record<string, unknown>): string {
+  const lowerName = name.toLowerCase();
+  const toolPath = readToolInputPath(input);
+
+  if (lowerName === "read") return toolPath ? `Reading ${toolPath}` : "Reading file";
+  if (lowerName === "write") return toolPath ? `Writing ${toolPath}` : "Writing file";
+  if (lowerName === "edit") return toolPath ? `Editing ${toolPath}` : "Editing file";
+  if (lowerName === "glob" || lowerName === "grep") return "Searching files";
+  if (lowerName === "bash") return "Running shell";
+  return `Running ${name}`;
+}
+
+function printClaudeProgress(event: Record<string, unknown>, state: { lastLine: string }) {
+  const blocks: Record<string, unknown>[] = [];
+  const message = readObject(event.message);
+  const contentBlock = readObject(event.content_block);
+
+  if (message && Array.isArray(message.content)) {
+    for (const item of message.content) {
+      const block = readObject(item);
+      if (block) blocks.push(block);
+    }
+  }
+
+  if (Array.isArray(event.content)) {
+    for (const item of event.content) {
+      const block = readObject(item);
+      if (block) blocks.push(block);
+    }
+  }
+
+  if (contentBlock) {
+    blocks.push(contentBlock);
+  }
+
+  for (const block of blocks) {
+    if (block.type !== "tool_use") continue;
+    const name = readString(block.name);
+    const input = readObject(block.input);
+    if (!name || !input) continue;
+    const line = `  -> ${summarizeToolUse(name, input)}`;
+    if (line === state.lastLine) continue;
+    console.log(line);
+    state.lastLine = line;
+  }
+}
+
+function readClaudeFinalText(event: Record<string, unknown>): string {
+  const result = readString(event.result);
+  if (result) return result;
+
+  const delta = readObject(event.delta);
+  return readString(delta?.text) ?? "";
+}
+
+function invokeClaudeAgent(opts: InvokeOpts): Promise<{ exitCode: number }> {
+  return new Promise((resolve) => {
+    const child = spawn(opts.agent, [
+      "-p", opts.prompt,
+      "--allowedTools", "Read,Edit,Write,Glob,Grep,Bash",
+      "--output-format", "stream-json",
+    ], {
+      cwd: opts.workingDir,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+
+    let finalText = "";
+    let sawResult = false;
+    const progress = { lastLine: "" };
+
+    child.stderr?.pipe(process.stderr);
+
+    if (child.stdout) {
+      const parser = new JsonlParser({ checkErrors: true });
+      child.stdout.pipe(parser);
+
+      parser.on("data", (entry: { value: unknown }) => {
+        const event = readObject(entry.value);
+        if (!event) return;
+
+        printClaudeProgress(event, progress);
+
+        const result = readString(event.result);
+        if (result) {
+          finalText = result;
+          sawResult = true;
+          return;
+        }
+
+        if (sawResult) return;
+
+        const text = readClaudeFinalText(event);
+        if (text) {
+          finalText += text;
+        }
+      });
+
+      parser.on("error", (error: Error) => {
+        console.error(`Failed to parse Claude stream output: ${error.message}`);
+      });
+    }
+
+    child.on("error", (error) => {
+      console.error(`Failed to start agent ${opts.agent}: ${error.message}`);
+      resolve({ exitCode: 1 });
+    });
+
+    child.on("close", (code) => {
+      if (finalText.trim()) {
+        console.log(finalText.trim());
+      }
+      resolve({ exitCode: code ?? 1 });
+    });
+  });
+}
+
 export function invokeAgent(opts: InvokeOpts): Promise<{ exitCode: number }> {
+  if (isClaudeAgent(opts.agent)) {
+    return invokeClaudeAgent(opts);
+  }
+
   return new Promise((resolve) => {
     const child = spawn(opts.agent, [
       "-p", opts.prompt,
