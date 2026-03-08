@@ -5,6 +5,8 @@ import path from "node:path";
 const require = createRequire(import.meta.url);
 const JsonlParser = require("stream-json/jsonl/Parser.js");
 
+type AgentBackendName = "claude";
+
 export type InvokeOpts = {
   prompt: string;
   workingDir: string;
@@ -48,8 +50,24 @@ export function buildUpdatePrompt(
   ].join("\n");
 }
 
-function isClaudeAgent(agent: string): boolean {
-  return path.basename(agent).toLowerCase().includes("claude");
+type AgentBackend = {
+  name: AgentBackendName;
+  matches: (binaryName: string) => boolean;
+  invoke: (opts: InvokeOpts) => Promise<{ exitCode: number }>;
+};
+
+const knownBackends: AgentBackend[] = [
+  {
+    name: "claude",
+    matches: (binaryName) => binaryName.includes("claude"),
+    invoke: invokeClaudeAgent,
+  },
+];
+
+export function detectAgentBackend(agent: string): AgentBackendName | null {
+  const binaryName = path.basename(agent).toLowerCase();
+  const backend = knownBackends.find((entry) => entry.matches(binaryName));
+  return backend?.name ?? null;
 }
 
 function readString(value: unknown): string | null {
@@ -186,11 +204,7 @@ function invokeClaudeAgent(opts: InvokeOpts): Promise<{ exitCode: number }> {
   });
 }
 
-export function invokeAgent(opts: InvokeOpts): Promise<{ exitCode: number }> {
-  if (isClaudeAgent(opts.agent)) {
-    return invokeClaudeAgent(opts);
-  }
-
+function invokeGenericAgent(opts: InvokeOpts): Promise<{ exitCode: number }> {
   return new Promise((resolve) => {
     const child = spawn(opts.agent, [
       "-p", opts.prompt,
@@ -204,4 +218,15 @@ export function invokeAgent(opts: InvokeOpts): Promise<{ exitCode: number }> {
       resolve({ exitCode: code ?? 1 });
     });
   });
+}
+
+export function invokeAgent(opts: InvokeOpts): Promise<{ exitCode: number }> {
+  const backendName = detectAgentBackend(opts.agent);
+
+  if (!backendName) {
+    return invokeGenericAgent(opts);
+  }
+
+  const backend = knownBackends.find((entry) => entry.name === backendName);
+  return backend ? backend.invoke(opts) : invokeGenericAgent(opts);
 }

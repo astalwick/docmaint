@@ -1,4 +1,4 @@
-import { buildPrompt, buildUpdatePrompt } from "./agent.js";
+import { buildPrompt, buildUpdatePrompt, detectAgentBackend } from "./agent.js";
 
 test("buildPrompt includes repo context and docs dir", () => {
   const prompt = buildPrompt(
@@ -33,4 +33,15 @@ test("buildUpdatePrompt includes repo context, changed files, and skill body", (
   expect(prompt).toContain("Document everything.");
   expect(prompt).toContain("dmdocs/gateway");
   expect(prompt).toContain("Update the existing docs");
+});
+
+test("detectAgentBackend recognizes claude binaries", () => {
+  expect(detectAgentBackend("claude")).toBe("claude");
+  expect(detectAgentBackend("/usr/local/bin/claude")).toBe("claude");
+  expect(detectAgentBackend("claude-code")).toBe("claude");
+});
+
+test("detectAgentBackend returns null for unknown backends", () => {
+  expect(detectAgentBackend("codex")).toBeNull();
+  expect(detectAgentBackend("cursor-agent")).toBeNull();
 });
