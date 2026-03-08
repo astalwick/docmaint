@@ -5,7 +5,7 @@ import path from "node:path";
 const require = createRequire(import.meta.url);
 const JsonlParser = require("stream-json/jsonl/Parser.js");
 
-type AgentBackendName = "claude";
+type AgentBackendName = "claude" | "codex";
 
 export type InvokeOpts = {
   prompt: string;
@@ -61,6 +61,11 @@ const knownBackends: AgentBackend[] = [
     name: "claude",
     matches: (binaryName) => binaryName.includes("claude"),
     invoke: invokeClaudeAgent,
+  },
+  {
+    name: "codex",
+    matches: (binaryName) => binaryName.includes("codex"),
+    invoke: invokeCodexAgent,
   },
 ];
 
@@ -204,14 +209,20 @@ function invokeClaudeAgent(opts: InvokeOpts): Promise<{ exitCode: number }> {
   });
 }
 
-function invokeGenericAgent(opts: InvokeOpts): Promise<{ exitCode: number }> {
+function invokeCodexAgent(opts: InvokeOpts): Promise<{ exitCode: number }> {
   return new Promise((resolve) => {
     const child = spawn(opts.agent, [
-      "-p", opts.prompt,
-      "--allowedTools", "Read,Edit,Write,Glob,Grep,Bash",
+      "exec",
+      "--sandbox", "workspace-write",
+      opts.prompt,
     ], {
       cwd: opts.workingDir,
       stdio: "inherit",
+    });
+
+    child.on("error", (error) => {
+      console.error(`Failed to start agent ${opts.agent}: ${error.message}`);
+      resolve({ exitCode: 1 });
     });
 
     child.on("close", (code) => {
@@ -224,9 +235,10 @@ export function invokeAgent(opts: InvokeOpts): Promise<{ exitCode: number }> {
   const backendName = detectAgentBackend(opts.agent);
 
   if (!backendName) {
-    return invokeGenericAgent(opts);
+    console.error(`Unsupported agent backend: ${opts.agent}. Supported backends: claude, codex.`);
+    return Promise.resolve({ exitCode: 1 });
   }
 
   const backend = knownBackends.find((entry) => entry.name === backendName);
-  return backend ? backend.invoke(opts) : invokeGenericAgent(opts);
+  return backend ? backend.invoke(opts) : Promise.resolve({ exitCode: 1 });
 }

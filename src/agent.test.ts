@@ -41,7 +41,13 @@ test("detectAgentBackend recognizes claude binaries", () => {
   expect(detectAgentBackend("claude-code")).toBe("claude");
 });
 
+test("detectAgentBackend recognizes codex binaries", () => {
+  expect(detectAgentBackend("codex")).toBe("codex");
+  expect(detectAgentBackend("/opt/homebrew/bin/codex")).toBe("codex");
+  expect(detectAgentBackend("codex-cli")).toBe("codex");
+});
+
 test("detectAgentBackend returns null for unknown backends", () => {
-  expect(detectAgentBackend("codex")).toBeNull();
   expect(detectAgentBackend("cursor-agent")).toBeNull();
+  expect(detectAgentBackend("foo")).toBeNull();
 });
