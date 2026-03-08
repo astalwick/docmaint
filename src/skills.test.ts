@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { loadSkill, listSkills, copyBuiltinSkills, projectSkillsDir } from "./skills.js";
+import { loadSkill, listSkills, copyBuiltinSkills, matchSkills, projectSkillsDir } from "./skills.js";
 
 function makeTmpDir(): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), "docmaint-test-"));
@@ -62,6 +62,42 @@ test("loadSkill throws on missing frontmatter fields", () => {
   expect(() => loadSkill(path.join(tmp, "bad-skill"))).toThrow("must have name and description");
 
   fs.rmSync(tmp, { recursive: true });
+});
+
+describe("matchSkills", () => {
+  function makeSkill(name: string, file_patterns?: string[]) {
+    return {
+      frontmatter: { name, description: "", allowed_targets: [], output_mode: "create", file_patterns },
+      body: "",
+    };
+  }
+
+  test("skills without file_patterns are excluded (on-demand only)", () => {
+    const skills = [makeSkill("everything")];
+    const result = matchSkills(skills, ["README.md"]);
+    expect(result).toHaveLength(0);
+  });
+
+  test("skills with matching file_patterns are included", () => {
+    const skills = [
+      makeSkill("arch", ["src/**"]),
+      makeSkill("patterns", ["lib/**"]),
+    ];
+    const result = matchSkills(skills, ["src/cli.ts"]);
+    expect(result.map((s) => s.frontmatter.name)).toEqual(["arch"]);
+  });
+
+  test("skills with non-matching file_patterns are excluded", () => {
+    const skills = [makeSkill("arch", ["src/**", "*.proto"])];
+    const result = matchSkills(skills, ["README.md", "docs/overview.md"]);
+    expect(result).toHaveLength(0);
+  });
+
+  test("wildcard pattern matches any file", () => {
+    const skills = [makeSkill("summary", ["*"])];
+    const result = matchSkills(skills, ["anything.txt"]);
+    expect(result).toHaveLength(1);
+  });
 });
 
 test("copyBuiltinSkills copies skills and does not overwrite existing ones", () => {

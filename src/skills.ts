@@ -2,12 +2,14 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import yaml from "js-yaml";
+import picomatch from "picomatch";
 
 export type SkillFrontmatter = {
   name: string;
   description: string;
   allowed_targets: string[];
   output_mode: string;
+  file_patterns?: string[];
 };
 
 export type Skill = {
@@ -54,6 +56,14 @@ export function listSkills(skillsDir: string): { name: string; description: stri
       const skill = loadSkill(path.join(skillsDir, name));
       return { name: skill.frontmatter.name, description: skill.frontmatter.description };
     });
+}
+
+export function matchSkills(skills: Skill[], changedFiles: string[]): Skill[] {
+  return skills.filter((skill) => {
+    if (!skill.frontmatter.file_patterns) return false;
+    const isMatch = picomatch(skill.frontmatter.file_patterns);
+    return changedFiles.some((file) => isMatch(file));
+  });
 }
 
 export function copyBuiltinSkills(root: string) {

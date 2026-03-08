@@ -1,10 +1,11 @@
 import type { Command } from "commander";
+import fs from "node:fs";
+import path from "node:path";
 import { loadConfig } from "../config.js";
-import { listSkills, loadSkill, projectSkillsDir } from "../skills.js";
+import { loadSkill, matchSkills, projectSkillsDir } from "../skills.js";
 import { buildUpdatePrompt, invokeAgent } from "../agent.js";
 import { loadState, writeState } from "../state.js";
 import { getCurrentCommit, getChangedFiles } from "../git.js";
-import path from "node:path";
 
 export function registerUpdateCommand(program: Command) {
   program
@@ -26,7 +27,11 @@ export function registerUpdateCommand(program: Command) {
       }
 
       const skillsDir = projectSkillsDir(root);
-      const skills = listSkills(skillsDir);
+
+      if (!fs.existsSync(skillsDir)) {
+        console.log("No skills directory found. Run `docmaint init` first.");
+        return;
+      }
 
       const repos: Record<string, { commit: string }> = {};
       const skillsSucceeded: string[] = [];
@@ -50,9 +55,20 @@ export function registerUpdateCommand(program: Command) {
 
         console.log(`\nRepo ${repo.path}: ${changedFiles.length} file(s) changed.`);
 
-        for (const skillInfo of skills) {
-          console.log(`Running skill: ${skillInfo.name}`);
-          const skill = loadSkill(path.join(skillsDir, skillInfo.name));
+        // Load all skills, then filter to those relevant to the changed files.
+        // Skills without file_patterns are on-demand only (use --skill to run them).
+        const allSkills = fs.readdirSync(skillsDir)
+          .filter((name) => fs.existsSync(path.join(skillsDir, name, "SKILL.md")))
+          .map((name) => loadSkill(path.join(skillsDir, name)));
+        const relevantSkills = matchSkills(allSkills, changedFiles);
+
+        if (relevantSkills.length === 0) {
+          console.log("No skills matched the changed files.");
+          continue;
+        }
+
+        for (const skill of relevantSkills) {
+          console.log(`Running skill: ${skill.frontmatter.name}`);
           const prompt = buildUpdatePrompt(skill.body, config.docs_dir, changedFiles);
           const result = await invokeAgent({
             prompt,
@@ -61,9 +77,9 @@ export function registerUpdateCommand(program: Command) {
           });
 
           if (result.exitCode !== 0) {
-            console.error(`Skill ${skillInfo.name} failed (exit code ${result.exitCode})`);
+            console.error(`Skill ${skill.frontmatter.name} failed (exit code ${result.exitCode})`);
           } else {
-            skillsSucceeded.push(skillInfo.name);
+            skillsSucceeded.push(skill.frontmatter.name);
           }
         }
       }
