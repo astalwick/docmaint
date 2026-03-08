@@ -1,0 +1,494 @@
+# docmaint — Product Specification
+
+## What it is
+
+`docmaint` is an open-source CLI that generates and maintains structured markdown documentation for codebases. It shells out to an existing coding-agent CLI (Claude Code, Codex CLI) to do the actual writing. It owns the scoping, structure, and continuity.
+
+It is a narrow tool for one job: keeping repository documentation useful and current.
+
+## Who it's for
+
+Developers who:
+
+- work across repos they didn't write (hackathons, new team members, multi-service systems)
+- want docs that stay alive without manual discipline
+- already use a coding-agent CLI
+- prefer markdown and git over wikis and portals
+
+## Design principles
+
+- **CLI-first.** No GUI, no hosted platform, no dashboard.
+- **File-first.** Config, skills, state, and output are all files in the repo. Everything is inspectable and editable.
+- **Delegate mode.** No API key required. The tool shells out to an installed/authenticated agent CLI.
+- **Opinionated defaults.** Ships with good built-in skills. Works out of the box.
+- **Minimal state.** Track just enough to know what changed since last run. No task queues, no learned-fact databases.
+- **Let the agent be the agent.** Don't rebuild planning, synthesis, or code comprehension. Scope the work, hand it off, trust the result.
+
+---
+
+## CLI API
+
+### `docmaint init`
+
+Bootstrap documentation for one or more repos.
+
+```
+docmaint init                          # current repo
+docmaint init --repos ../auth,../gateway,../users
+docmaint init --skill architecture-overview
+```
+
+Behavior:
+
+1. Read config (or create a default `.docmaint/config.yaml` if none exists).
+2. For each repo in scope, load the relevant skills.
+3. For each skill, shell out to the agent CLI with: the skill instructions, the repo's source files, and any existing docs.
+4. The agent writes the initial docs.
+5. Write `.docmaint/state.yaml` recording the current commit.
+
+If docs already exist, `init` overwrites them. It is a full generation pass. Use `update` for incremental work.
+
+Flags:
+
+- `--repos <paths>` — Comma-separated repo paths. Overrides config.
+- `--skill <name>` — Run only this skill. Can be repeated.
+- `--agent <cli>` — Override which agent CLI to use (`claude`, `codex`).
+- `--dry-run` — Show what would be generated without writing files.
+- `--docs-dir <path>` — Override where docs are written.
+
+### `docmaint update`
+
+Incrementally update docs based on what changed since the last run.
+
+```
+docmaint update                        # update all docs affected by recent changes
+docmaint update --skill architecture-overview
+docmaint update --since abc123f
+```
+
+Behavior:
+
+1. Read `.docmaint/state.yaml` to find the last-run commit.
+2. Compute `git diff <last_commit>..HEAD` (changed files list) for each repo.
+3. Determine which skills are relevant based on which files changed and what `allowed_targets` each skill covers. (This is simple file-path matching, not deep semantic analysis.)
+4. For each relevant skill, shell out to the agent CLI with: the skill instructions, the diff/changed files, the existing docs, and relevant source files.
+5. The agent patches the docs.
+6. Update `.docmaint/state.yaml` with the new commit.
+
+If there is no prior state (no `state.yaml`), `update` behaves like `init`.
+
+Flags:
+
+- `--since <commit>` — Override the baseline commit instead of reading from state.
+- `--skill <name>` — Run only this skill.
+- `--repos <paths>` — Limit to specific repos.
+- `--agent <cli>` — Override agent CLI.
+- `--dry-run` — Show what would be updated without writing files.
+
+### `docmaint ls`
+
+List available skills.
+
+```
+docmaint ls                            # list all skills
+docmaint ls --detail                   # show descriptions
+```
+
+Output:
+
+```
+architecture-overview     High-level architecture overview
+subsystem-deep-dive       Deep dive into a specific subsystem or service
+shared-patterns           Document recurring patterns and conventions
+service-interactions      How services communicate and depend on each other
+repo-summary              Quick TL;DR and onboarding summary
+```
+
+### `docmaint status`
+
+Show the current state of documentation.
+
+```
+docmaint status
+```
+
+Output:
+
+```
+Last run: 2026-03-07T14:30:00Z (commit abc123f)
+HEAD:    def456a (14 commits ahead)
+Changed files since last run: 23
+Repos tracked: 3
+  ../auth-service    (12 files changed)
+  ../gateway         (8 files changed)
+  ../users           (3 files changed)
+Skills that would run: architecture-overview, subsystem-deep-dive
+```
+
+### `docmaint diff`
+
+Preview what the agent would see — the scope of work for an update.
+
+```
+docmaint diff                          # show changed files and matched skills
+docmaint diff --skill architecture-overview
+```
+
+This is the lightweight alternative to a full `--dry-run`. It shows the input that would be assembled, not the output that would be generated.
+
+---
+
+## Project structure
+
+### In the documented repo(s)
+
+Docs are written to a configurable directory (default `docs/`). The tool does not prescribe internal doc structure rigidly — that's the skill's job — but the default skills produce something like:
+
+```
+docs/
+  overview.md                    # repo TL;DR and onboarding summary
+  architecture.md                # high-level architecture
+  subsystems/
+    auth.md                      # deep dive: auth subsystem
+    billing.md                   # deep dive: billing
+  patterns/
+    error-handling.md            # shared pattern: error handling
+    event-envelope.md            # shared pattern: event structure
+  interactions.md                # cross-service interactions (multi-repo)
+```
+
+### In `.docmaint/`
+
+```
+.docmaint/
+  config.yaml                   # project configuration
+  state.yaml                    # high-water mark (last run commit, timestamp)
+  skills/                       # skill definitions (built-in + custom)
+    architecture-overview/
+      SKILL.md
+    subsystem-deep-dive/
+      SKILL.md
+    shared-patterns/
+      SKILL.md
+    service-interactions/
+      SKILL.md
+    repo-summary/
+      SKILL.md
+```
+
+---
+
+## Configuration
+
+### `.docmaint/config.yaml`
+
+```yaml
+# Which agent CLI to use for writing
+agent: claude
+
+# Where to write docs (relative to this repo)
+docs_dir: docs/
+
+# Repos to document (omit for single-repo mode)
+repos:
+  - path: .
+    name: api-gateway
+  - path: ../auth-service
+    name: auth
+  - path: ../user-service
+    name: users
+  - path: ../billing
+    name: billing
+
+# Skills to use (omit to use all available skills)
+# skills:
+#   - architecture-overview
+#   - subsystem-deep-dive
+#   - repo-summary
+```
+
+Single-repo mode (no `repos` key) just documents the current repo.
+
+Multi-repo mode documents each repo individually and also produces cross-cutting docs (interactions, system-level overview) if the relevant skills are present.
+
+### Where config lives
+
+The `.docmaint/` directory lives in one repo — typically the "docs repo" or the primary repo. It references other repos by relative path. This keeps the setup simple: one place to configure, one place where docs land, multiple repos as input.
+
+---
+
+## State
+
+### `.docmaint/state.yaml`
+
+```yaml
+last_run:
+  timestamp: 2026-03-07T14:30:00Z
+  repos:
+    .:
+      commit: abc123f
+    ../auth-service:
+      commit: def456a
+    ../user-service:
+      commit: 789bcd0
+  skills_run:
+    - architecture-overview
+    - subsystem-deep-dive
+    - repo-summary
+```
+
+Per-repo commit tracking so that `update` can diff each repo independently.
+
+This file is the only persistent state. No task queues, no fact stores, no run history beyond the last run.
+
+---
+
+## Skills
+
+### What a skill is
+
+A skill is a reusable documentation workflow defined in a single `SKILL.md` file. It tells the agent:
+
+- what kind of doc to produce
+- what to read
+- what structure to follow
+- what to preserve
+- how to scope the work
+
+Skills are not just prompts. They are structured instructions with machine-readable frontmatter and human-readable guidance.
+
+### Skill file format
+
+Each skill lives in `.docmaint/skills/<skill-name>/SKILL.md`.
+
+#### Frontmatter
+
+```yaml
+---
+name: architecture-overview
+description: High-level architecture overview for the repository.
+allowed_targets:
+  - docs/architecture.md
+output_mode: patch_or_create    # patch_existing | create_new | patch_or_create
+file_patterns:                   # which changed files make this skill relevant
+  - "src/**"
+  - "lib/**"
+  - "services/**"
+  - "*.proto"
+  - "*.graphql"
+---
+```
+
+Fields:
+
+- `name` — Identifier for the skill.
+- `description` — One-line human-readable description.
+- `allowed_targets` — Which doc files this skill may create or modify. Supports globs.
+- `output_mode` — Whether the skill patches an existing doc, creates a new one, or either.
+- `file_patterns` — Glob patterns for source files. If any changed files match, this skill is relevant during `update`. If omitted, the skill is always considered relevant.
+
+That's the full frontmatter. No input schemas, no output schemas, no version numbers, no trigger condition enums.
+
+#### Body
+
+The body is structured markdown that the agent receives as its instructions. It should contain:
+
+- **Purpose** — What this doc is for and what questions it should answer.
+- **When to use** — When this skill applies and when it doesn't.
+- **Required behavior** — Step-by-step instructions for the agent.
+- **Output expectations** — What the resulting doc should look like, suggested sections.
+- **Style rules** — Tone, length, level of detail.
+- **Editing constraints** — What to preserve, what not to touch.
+
+These sections are guidance for the agent, not machine-parsed. The agent reads them as instructions.
+
+### Built-in skills
+
+`docmaint` ships with a default set of skills that cover the most common documentation needs:
+
+#### `repo-summary`
+- Produces a quick TL;DR and onboarding guide.
+- Target: `docs/overview.md`
+- Relevant for: any significant code change.
+
+#### `architecture-overview`
+- Produces a high-level architecture doc: major subsystems, boundaries, data flows, key dependencies.
+- Target: `docs/architecture.md`
+- Relevant for: changes to service boundaries, module structure, major new components.
+
+#### `subsystem-deep-dive`
+- Produces a focused deep-dive doc for a specific subsystem, service, or major module.
+- Target: `docs/subsystems/<name>.md`
+- Relevant for: significant changes within a subsystem.
+- Note: this skill may be invoked multiple times per run (once per affected subsystem). The planner determines which subsystems to document based on where changes occurred.
+
+#### `shared-patterns`
+- Documents recurring patterns and conventions (error handling, event structure, DI patterns, etc.).
+- Target: `docs/patterns/<name>.md`
+- Relevant for: changes that establish or modify cross-cutting patterns.
+
+#### `service-interactions`
+- Documents how services communicate: API contracts, event flows, shared data, failure modes.
+- Target: `docs/interactions.md`
+- Relevant for: changes to service boundaries, API schemas, event contracts. Multi-repo only.
+
+### Custom skills
+
+Users can:
+
+- Edit built-in skills to match their preferences.
+- Add new skills by creating a new directory under `.docmaint/skills/` with a `SKILL.md`.
+- Remove skills they don't want by deleting the directory.
+- Org-level skills can be distributed by copying the skills directory or publishing a repo of skill definitions.
+
+### Skill resolution during `update`
+
+When `update` runs:
+
+1. Compute changed files per repo since last run.
+2. For each skill, check if any changed files match the skill's `file_patterns`.
+3. Collect the set of relevant skills.
+4. For each relevant skill, invoke the agent with: skill instructions + changed files + existing target doc + relevant source context.
+
+If `--skill` is specified, skip the matching and just run that skill.
+
+---
+
+## Agent invocation
+
+### How docmaint calls the agent
+
+For each skill execution, docmaint assembles a prompt and shells out:
+
+```
+claude -p "<assembled prompt>" --allowedTools Read Edit Write \
+  --max-turns 10
+```
+
+(Or the equivalent for Codex CLI / other backends.)
+
+The assembled prompt includes:
+
+1. **Role and context.** "You are updating documentation for repository X. Here is what changed since the last documentation run."
+2. **The skill body.** The full SKILL.md body (everything below frontmatter).
+3. **Changed files.** The list of files that changed (and optionally the diff).
+4. **Existing doc.** The current contents of the target doc file (if it exists).
+5. **Source context.** Relevant source files the agent should read. For large repos, this is scoped by the skill's `file_patterns` and the changed file list rather than dumping the whole repo.
+
+### What the agent does
+
+The agent reads the code, reads the existing docs, follows the skill instructions, and writes/patches the target markdown file(s). It operates in the repo's working directory with access to the full codebase.
+
+### What docmaint does NOT do
+
+- Does not parse or validate the agent's output beyond confirming the target files were written.
+- Does not run a second LLM pass for verification.
+- Does not enforce heading structure programmatically.
+- Does not diff the doc output to check for "allowed changes."
+
+If the skill instructions are well-written, the agent produces good docs. If a skill is producing bad results, the user edits the skill.
+
+---
+
+## Multi-repo mode
+
+### Setup
+
+Multi-repo mode is configured by listing repos in `config.yaml`:
+
+```yaml
+repos:
+  - path: .
+    name: api-gateway
+  - path: ../auth-service
+    name: auth
+  - path: ../user-service
+    name: users
+```
+
+All repos must be locally cloned. Paths are relative to the `.docmaint/` directory location.
+
+### How it works
+
+- Each repo is diffed independently against its last-known commit.
+- Per-repo skills (overview, subsystems, patterns) run against each repo that has changes.
+- Cross-repo skills (service-interactions) run when any repo has changes that affect service boundaries or APIs.
+- All docs land in the configured `docs_dir` in the repo that hosts `.docmaint/`. Each repo gets its own subdirectory or the docs are organized by skill, depending on the skill's `allowed_targets`.
+
+### The hackathon scenario
+
+You join a hackathon with six microservice repos you've never seen:
+
+```bash
+mkdir hackathon-docs && cd hackathon-docs
+git init
+
+docmaint init --repos ../svc-auth,../svc-gateway,../svc-users,../svc-billing,../svc-notifications,../svc-search
+```
+
+This:
+
+1. Creates `.docmaint/config.yaml` listing all six repos.
+2. Copies default skills into `.docmaint/skills/`.
+3. Runs each skill against each repo.
+4. Produces a `docs/` folder with overviews, subsystem docs, patterns, and a service interaction map.
+5. Records each repo's current commit in `state.yaml`.
+
+You now have a navigable set of docs explaining six repos you've never read. As the hackathon progresses:
+
+```bash
+docmaint update
+```
+
+Picks up changes across all six repos and patches the relevant docs.
+
+---
+
+## Implementation notes
+
+### Language and packaging
+
+TBD. Likely candidates: TypeScript (npm), Go (single binary), or Python. Should be installable with one command and have minimal dependencies.
+
+### Agent CLI abstraction
+
+The agent invocation should be behind a thin interface so that supporting a new agent CLI (or a direct API backend later) is straightforward. For v1, this is probably just a function that takes a prompt string and returns the exit code, with the agent operating directly on the filesystem.
+
+### Skill distribution
+
+For v1, skills are just files. "Installing" a community skill means copying a directory. No registry, no package manager. If someone publishes a "Rails monolith skill pack," you clone it into `.docmaint/skills/`.
+
+### Git integration
+
+docmaint needs to:
+
+- Run `git rev-parse HEAD` to get current commit.
+- Run `git diff <commit>..HEAD --name-only` to get changed files.
+- Optionally run `git diff <commit>..HEAD` to get the full diff for passing to the agent.
+
+That's the full extent of git integration. No commits, no branches, no PRs. The user handles version control of the generated docs however they want.
+
+### What's explicitly out of scope for v1
+
+- Verification / validation of agent output
+- Budget / token limiting beyond what the agent CLI provides natively
+- Task queues or work-order scheduling
+- Persistent memory / learned facts
+- Staleness detection or proactive audits
+- CI/CD integration (works fine, just not built-in)
+- Plan files or artifact trails
+- Skill schema files (input/output schemas)
+- Skill marketplace or registry
+- Native LLM provider backend (API key mode)
+- Interactive mode / TUI
+
+---
+
+## Success criteria
+
+The tool is working when:
+
+1. `docmaint init` on a repo you've never seen produces docs good enough to orient you.
+2. `docmaint update` after a week of changes produces targeted, useful patches — not a full rewrite.
+3. A developer can read, understand, and edit a skill file in under two minutes.
+4. The whole system is explainable in one paragraph: "It reads your code, follows a skill's instructions, shells out to Claude Code to write the docs, and remembers where it left off."
