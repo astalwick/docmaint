@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { loadConfig, createDefaultConfig, configPath, configDir } from "./config.js";
+import { loadConfig, createDefaultConfig, createMultiRepoConfig, configPath, configDir } from "./config.js";
 
 function makeTmpDir(): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), "docmaint-test-"));
@@ -33,6 +33,22 @@ test("createDefaultConfig writes valid yaml to disk", () => {
   const raw = fs.readFileSync(configPath(root), "utf-8");
   expect(raw).toContain("agent:");
   expect(raw).toContain("docs_dir:");
+
+  fs.rmSync(root, { recursive: true });
+});
+
+test("createMultiRepoConfig writes resolved repo paths with derived names", () => {
+  const root = makeTmpDir();
+  const firstRepo = path.join(root, "..", "service-a");
+  const secondRepo = path.join(root, "..", "service-b");
+
+  const config = createMultiRepoConfig(root, [firstRepo, secondRepo]);
+
+  expect(config.repos).toEqual([
+    { path: path.resolve(root, firstRepo), name: "service-a" },
+    { path: path.resolve(root, secondRepo), name: "service-b" },
+  ]);
+  expect(loadConfig(root)?.repos).toEqual(config.repos);
 
   fs.rmSync(root, { recursive: true });
 });

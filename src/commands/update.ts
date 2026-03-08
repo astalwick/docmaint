@@ -50,6 +50,15 @@ export function registerUpdateCommand(program: Command) {
 
       for (const repo of config.repos) {
         const repoPath = path.resolve(root, repo.path);
+        const repoName = repo.name ?? path.basename(repoPath);
+        const docsDir =
+          config.repos.length === 1 && repo.path === "."
+            ? config.docs_dir
+            : path.join(config.docs_dir, repoName);
+        const workingDir =
+          config.repos.length === 1 && repo.path === "."
+            ? repoPath
+            : root;
         const lastCommit = state.last_run.repos[repo.path]?.commit;
 
         if (!lastCommit) {
@@ -83,10 +92,10 @@ export function registerUpdateCommand(program: Command) {
 
         for (const skill of skills) {
           console.log(`Running skill: ${skill.frontmatter.name}`);
-          const prompt = buildUpdatePrompt(skill.body, config.docs_dir, changedFiles);
+          const prompt = buildUpdatePrompt(skill.body, repoName, repoPath, docsDir, changedFiles);
           const result = await invokeAgent({
             prompt,
-            workingDir: repoPath,
+            workingDir,
             agent: config.agent,
           });
 

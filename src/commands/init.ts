@@ -1,6 +1,6 @@
 import type { Command } from "commander";
 import path from "node:path";
-import { loadConfig, createDefaultConfig, configDir } from "../config.js";
+import { loadConfig, createDefaultConfig, createMultiRepoConfig, configDir } from "../config.js";
 import { copyBuiltinSkills, loadAllSkills, projectSkillsDir } from "../skills.js";
 import { buildPrompt, invokeAgent } from "../agent.js";
 import { writeState } from "../state.js";
@@ -10,12 +10,21 @@ export function registerInitCommand(program: Command) {
   program
     .command("init")
     .description("Bootstrap documentation for a repository")
+    .option("--repos <paths>", "Comma-separated repo paths")
     .option("-s, --skill <name...>", "Run only the named skill(s)")
-    .action(async (opts: { skill?: string[] }) => {
+    .action(async (opts: { repos?: string; skill?: string[] }) => {
       const root = process.cwd();
 
       let config = loadConfig(root);
-      if (config) {
+
+      if (opts.repos) {
+        const repoPaths = opts.repos
+          .split(",")
+          .map((repoPath) => repoPath.trim())
+          .filter(Boolean);
+        config = createMultiRepoConfig(root, repoPaths);
+        console.log(`Created ${configDir(root)}/config.yaml`);
+      } else if (config) {
         console.log(`Found existing config at ${configDir(root)}`);
       } else {
         config = createDefaultConfig(root);
@@ -51,14 +60,23 @@ export function registerInitCommand(program: Command) {
 
       for (const repo of config.repos) {
         const repoPath = path.resolve(root, repo.path);
-        console.log(`\nDocumenting ${repoPath}...`);
+        const repoName = repo.name ?? path.basename(repoPath);
+        const docsDir =
+          config.repos.length === 1 && repo.path === "."
+            ? config.docs_dir
+            : path.join(config.docs_dir, repoName);
+        const workingDir =
+          config.repos.length === 1 && repo.path === "."
+            ? repoPath
+            : root;
+        console.log(`\nDocumenting ${repoName} at ${repoPath}...`);
 
         for (const skill of skills) {
           console.log(`Running skill: ${skill.frontmatter.name}`);
-          const prompt = buildPrompt(skill.body, config.docs_dir);
+          const prompt = buildPrompt(skill.body, repoName, repoPath, docsDir);
           const result = await invokeAgent({
             prompt,
-            workingDir: repoPath,
+            workingDir,
             agent: config.agent,
           });
 

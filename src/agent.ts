@@ -6,9 +6,14 @@ export type InvokeOpts = {
   agent: string;
 };
 
-export function buildPrompt(skillBody: string, docsDir: string): string {
+export function buildPrompt(
+  skillBody: string,
+  repoName: string,
+  repoPath: string,
+  docsDir: string,
+): string {
   return [
-    `You are documenting a code repository. Write documentation files under ${docsDir}.`,
+    `You are documenting the repository "${repoName}" at ${repoPath}. Write documentation files under ${docsDir}.`,
     "",
     skillBody,
     "",
@@ -17,9 +22,15 @@ export function buildPrompt(skillBody: string, docsDir: string): string {
   ].join("\n");
 }
 
-export function buildUpdatePrompt(skillBody: string, docsDir: string, changedFiles: string[]): string {
+export function buildUpdatePrompt(
+  skillBody: string,
+  repoName: string,
+  repoPath: string,
+  docsDir: string,
+  changedFiles: string[],
+): string {
   return [
-    `You are updating documentation for a code repository. Documentation lives under ${docsDir}.`,
+    `You are updating documentation for the repository "${repoName}" at ${repoPath}. Documentation lives under ${docsDir}.`,
     "",
     "The following files have changed since the last documentation run:",
     ...changedFiles.map((f) => `  - ${f}`),

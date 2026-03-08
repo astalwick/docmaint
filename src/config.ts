@@ -2,10 +2,12 @@ import fs from "node:fs";
 import path from "node:path";
 import yaml from "js-yaml";
 
+export type RepoConfig = { path: string; name?: string };
+
 export type Config = {
   agent: string;
   docs_dir: string;
-  repos: { path: string; name?: string }[];
+  repos: RepoConfig[];
 };
 
 const DOCMAINT_DIR = ".docmaint";
@@ -37,9 +39,26 @@ export function loadConfig(root: string): Config | null {
   return raw as unknown as Config;
 }
 
-export function createDefaultConfig(root: string): Config {
+export function writeConfig(root: string, config: Config): Config {
   const dir = configDir(root);
   fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(configPath(root), yaml.dump(DEFAULT_CONFIG));
-  return DEFAULT_CONFIG;
+  fs.writeFileSync(configPath(root), yaml.dump(config));
+  return config;
+}
+
+export function createDefaultConfig(root: string): Config {
+  return writeConfig(root, DEFAULT_CONFIG);
+}
+
+export function createMultiRepoConfig(root: string, repoPaths: string[]): Config {
+  return writeConfig(root, {
+    ...DEFAULT_CONFIG,
+    repos: repoPaths.map((repoPath) => {
+      const resolvedPath = path.resolve(root, repoPath.trim());
+      return {
+        path: resolvedPath,
+        name: path.basename(resolvedPath),
+      };
+    }),
+  });
 }
