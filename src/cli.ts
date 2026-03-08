@@ -2,6 +2,7 @@
 
 import { Command } from "commander";
 import { registerInitCommand } from "./commands/init.js";
+import { registerLsCommand } from "./commands/ls.js";
 
 const program = new Command();
 
@@ -11,5 +12,6 @@ program
   .version("0.1.0");
 
 registerInitCommand(program);
+registerLsCommand(program);
 
 program.parse();

@@ -1,0 +1,61 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { loadSkill, listSkills, copyBuiltinSkills, projectSkillsDir } from "./skills.js";
+
+function makeTmpDir(): string {
+  return fs.mkdtempSync(path.join(os.tmpdir(), "docmaint-test-"));
+}
+
+function writeSkill(dir: string, name: string, frontmatter: string, body: string) {
+  const skillDir = path.join(dir, name);
+  fs.mkdirSync(skillDir, { recursive: true });
+  fs.writeFileSync(path.join(skillDir, "SKILL.md"), `---\n${frontmatter}\n---\n${body}`);
+}
+
+test("loadSkill parses frontmatter and body from a SKILL.md", () => {
+  const tmp = makeTmpDir();
+  writeSkill(tmp, "test-skill", 'name: test-skill\ndescription: A test skill.\nallowed_targets:\n  - "docs/**"\noutput_mode: create', "# Purpose\n\nDo the thing.");
+
+  const skill = loadSkill(path.join(tmp, "test-skill"));
+  expect(skill.frontmatter.name).toBe("test-skill");
+  expect(skill.frontmatter.allowed_targets).toEqual(["docs/**"]);
+  expect(skill.body).toContain("# Purpose");
+
+  fs.rmSync(tmp, { recursive: true });
+});
+
+test("listSkills finds all skills in a directory", () => {
+  const tmp = makeTmpDir();
+  writeSkill(tmp, "skill-a", "name: skill-a\ndescription: First.\nallowed_targets: []\noutput_mode: create", "body a");
+  writeSkill(tmp, "skill-b", "name: skill-b\ndescription: Second.\nallowed_targets: []\noutput_mode: create", "body b");
+
+  const skills = listSkills(tmp);
+  const names = skills.map((s) => s.name);
+  expect(names).toContain("skill-a");
+  expect(names).toContain("skill-b");
+
+  fs.rmSync(tmp, { recursive: true });
+});
+
+test("listSkills returns empty array for missing directory", () => {
+  expect(listSkills("/nonexistent/path")).toEqual([]);
+});
+
+test("copyBuiltinSkills copies skills and does not overwrite existing ones", () => {
+  const tmp = makeTmpDir();
+
+  // First copy — should create the everything skill
+  copyBuiltinSkills(tmp);
+  const skillPath = path.join(projectSkillsDir(tmp), "everything", "SKILL.md");
+  expect(fs.existsSync(skillPath)).toBe(true);
+
+  // Modify the copied skill
+  fs.writeFileSync(skillPath, "customized");
+
+  // Second copy — should NOT overwrite
+  copyBuiltinSkills(tmp);
+  expect(fs.readFileSync(skillPath, "utf-8")).toBe("customized");
+
+  fs.rmSync(tmp, { recursive: true });
+});

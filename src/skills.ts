@@ -1,0 +1,67 @@
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import yaml from "js-yaml";
+
+export type SkillFrontmatter = {
+  name: string;
+  description: string;
+  allowed_targets: string[];
+  output_mode: string;
+};
+
+export type Skill = {
+  frontmatter: SkillFrontmatter;
+  body: string;
+};
+
+const SKILLS_DIR = "skills";
+
+// Built-in skills ship with the package at the repo root.
+function builtinSkillsDir(): string {
+  const thisFile = fileURLToPath(import.meta.url);
+  return path.join(path.dirname(thisFile), "..", SKILLS_DIR);
+}
+
+export function projectSkillsDir(root: string): string {
+  return path.join(root, ".docmaint", SKILLS_DIR);
+}
+
+export function loadSkill(skillDir: string): Skill {
+  const raw = fs.readFileSync(path.join(skillDir, "SKILL.md"), "utf-8");
+  const match = raw.match(/^---\n([\s\S]*?)\n---\n([\s\S]*)$/);
+  if (!match) throw new Error(`Invalid SKILL.md in ${skillDir}: no frontmatter found`);
+
+  return {
+    frontmatter: yaml.load(match[1]) as SkillFrontmatter,
+    body: match[2].trim(),
+  };
+}
+
+export function listSkills(skillsDir: string): { name: string; description: string }[] {
+  if (!fs.existsSync(skillsDir)) return [];
+
+  return fs
+    .readdirSync(skillsDir)
+    .filter((name) => fs.existsSync(path.join(skillsDir, name, "SKILL.md")))
+    .map((name) => {
+      const skill = loadSkill(path.join(skillsDir, name));
+      return { name: skill.frontmatter.name, description: skill.frontmatter.description };
+    });
+}
+
+export function copyBuiltinSkills(root: string) {
+  const src = builtinSkillsDir();
+  const dest = projectSkillsDir(root);
+  fs.mkdirSync(dest, { recursive: true });
+
+  for (const name of fs.readdirSync(src)) {
+    const srcSkill = path.join(src, name);
+    const destSkill = path.join(dest, name);
+
+    // Don't overwrite — user may have customized it.
+    if (fs.existsSync(destSkill)) continue;
+
+    fs.cpSync(srcSkill, destSkill, { recursive: true });
+  }
+}

@@ -1,5 +1,6 @@
 import type { Command } from "commander";
 import { loadConfig, createDefaultConfig, configDir } from "../config.js";
+import { copyBuiltinSkills, listSkills, projectSkillsDir } from "../skills.js";
 
 export function registerInitCommand(program: Command) {
   program
@@ -15,6 +16,10 @@ export function registerInitCommand(program: Command) {
         config = createDefaultConfig(root);
         console.log(`Created ${configDir(root)}/config.yaml`);
       }
+
+      copyBuiltinSkills(root);
+      const skills = listSkills(projectSkillsDir(root));
+      console.log(`Skills: ${skills.map((s) => s.name).join(", ")}`);
 
       console.log(`Agent: ${config.agent}`);
       console.log(`Docs dir: ${config.docs_dir}`);
