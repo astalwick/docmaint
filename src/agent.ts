@@ -148,11 +148,60 @@ function readClaudeFinalText(event: Record<string, unknown>): string {
   return readString(delta?.text) ?? "";
 }
 
+function summarizeCodexCommand(command: string): string {
+  const lowerCommand = command.toLowerCase();
+
+  if (
+    lowerCommand.includes(">") ||
+    lowerCommand.includes(">>") ||
+    lowerCommand.includes("tee ") ||
+    lowerCommand.includes("apply_patch") ||
+    lowerCommand.includes("printf ")
+  ) {
+    return "Writing file";
+  }
+
+  if (lowerCommand.includes("cat ") || lowerCommand.includes("sed ") || lowerCommand.includes("readfile")) {
+    return "Reading file";
+  }
+
+  if (lowerCommand.includes("rg ") || lowerCommand.includes("grep ") || lowerCommand.includes("glob")) {
+    return "Searching files";
+  }
+
+  return "Running shell";
+}
+
+function printCodexProgress(event: Record<string, unknown>, state: { lastLine: string }) {
+  if (event.type !== "item.started") return;
+
+  const item = readObject(event.item);
+  if (!item || item.type !== "command_execution") return;
+
+  const command = readString(item.command);
+  if (!command) return;
+
+  const line = `  -> ${summarizeCodexCommand(command)}`;
+  if (line === state.lastLine) return;
+  console.log(line);
+  state.lastLine = line;
+}
+
+function readCodexFinalText(event: Record<string, unknown>): string | null {
+  if (event.type !== "item.completed") return null;
+
+  const item = readObject(event.item);
+  if (!item || item.type !== "agent_message") return null;
+
+  return readString(item.text);
+}
+
 function invokeClaudeAgent(opts: InvokeOpts): Promise<{ exitCode: number }> {
   return new Promise((resolve) => {
     const child = spawn(opts.agent, [
       "-p", opts.prompt,
       "--allowedTools", "Read,Edit,Write,Glob,Grep,Bash",
+      "--verbose",
       "--output-format", "stream-json",
     ], {
       cwd: opts.workingDir,
@@ -213,12 +262,39 @@ function invokeCodexAgent(opts: InvokeOpts): Promise<{ exitCode: number }> {
   return new Promise((resolve) => {
     const child = spawn(opts.agent, [
       "exec",
+      "--json",
       "--sandbox", "workspace-write",
       opts.prompt,
     ], {
       cwd: opts.workingDir,
-      stdio: "inherit",
+      stdio: ["ignore", "pipe", "pipe"],
     });
+
+    let finalText = "";
+    const progress = { lastLine: "" };
+
+    child.stderr?.pipe(process.stderr);
+
+    if (child.stdout) {
+      const parser = new JsonlParser({ checkErrors: true });
+      child.stdout.pipe(parser);
+
+      parser.on("data", (entry: { value: unknown }) => {
+        const event = readObject(entry.value);
+        if (!event) return;
+
+        printCodexProgress(event, progress);
+
+        const text = readCodexFinalText(event);
+        if (text) {
+          finalText = text;
+        }
+      });
+
+      parser.on("error", (error: Error) => {
+        console.error(`Failed to parse Codex stream output: ${error.message}`);
+      });
+    }
 
     child.on("error", (error) => {
       console.error(`Failed to start agent ${opts.agent}: ${error.message}`);
@@ -226,6 +302,9 @@ function invokeCodexAgent(opts: InvokeOpts): Promise<{ exitCode: number }> {
     });
 
     child.on("close", (code) => {
+      if (finalText.trim()) {
+        console.log(finalText.trim());
+      }
       resolve({ exitCode: code ?? 1 });
     });
   });
