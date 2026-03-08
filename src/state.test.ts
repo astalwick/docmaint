@@ -13,7 +13,7 @@ const sampleState: State = {
   last_run: {
     timestamp: "2026-03-08T12:00:00.000Z",
     repos: { ".": { commit: "abc123f" } },
-    skills_run: ["everything"],
+    skills_run: ["skill-a"],
   },
 };
 

@@ -60,7 +60,7 @@ beforeEach(() => {
   projectSkillsDirMock.mockReturnValue(".docmaint/skills");
   loadAllSkillsMock.mockReturnValue([
     {
-      frontmatter: { name: "repo-summary" },
+      frontmatter: { name: "skill-a" },
       body: "# Skill",
     },
   ]);

@@ -92,7 +92,7 @@ describe("matchSkills", () => {
   }
 
   test("skills without file_patterns are excluded (on-demand only)", () => {
-    const skills = [makeSkill("everything")];
+    const skills = [makeSkill("manual-skill")];
     const result = matchSkills(skills, ["README.md"]);
     expect(result).toHaveLength(0);
   });
@@ -122,9 +122,12 @@ describe("matchSkills", () => {
 test("copyBuiltinSkills copies skills and does not overwrite existing ones", () => {
   const tmp = makeTmpDir();
 
-  // First copy — should create the everything skill
+  // First copy — should create at least one built-in skill
   copyBuiltinSkills(tmp);
-  const skillPath = path.join(projectSkillsDir(tmp), "everything", "SKILL.md");
+  const copiedSkills = fs.readdirSync(projectSkillsDir(tmp));
+  expect(copiedSkills.length).toBeGreaterThan(0);
+
+  const skillPath = path.join(projectSkillsDir(tmp), copiedSkills[0], "SKILL.md");
   expect(fs.existsSync(skillPath)).toBe(true);
 
   // Modify the copied skill

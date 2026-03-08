@@ -79,13 +79,13 @@ beforeEach(() => {
   projectSkillsDirMock.mockReturnValue(path.join(root, ".docmaint", "skills"));
   loadAllSkillsMock.mockReturnValue([
     {
-      frontmatter: { name: "repo-summary" },
+      frontmatter: { name: "skill-a" },
       body: "# Skill",
     },
   ]);
   matchSkillsMock.mockReturnValue([
     {
-      frontmatter: { name: "repo-summary" },
+      frontmatter: { name: "skill-a" },
       body: "# Skill",
     },
   ]);
