@@ -1,0 +1,25 @@
+{
+  "name": "docmaint",
+  "version": "0.1.0",
+  "description": "CLI that generates and maintains structured markdown documentation for codebases.",
+  "type": "module",
+  "bin": {
+    "docmaint": "./dist/cli.js"
+  },
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsx src/cli.ts",
+    "test": "echo \"No tests yet\" && exit 0"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "commander": "^14.0.3"
+  },
+  "devDependencies": {
+    "@types/node": "^25.3.5",
+    "tsx": "^4.21.0",
+    "typescript": "^5.9.3"
+  }
+}
