@@ -10,6 +10,8 @@ file_patterns:
   - "services/**"
   - "*.proto"
   - "*.graphql"
+includes:
+  - subsystem-discovery
 ---
 
 # Purpose

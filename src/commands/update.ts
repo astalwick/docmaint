@@ -116,7 +116,8 @@ export function registerUpdateCommand(program: Command) {
           for (const skill of skills) {
             console.log(`Running skill: ${skill.frontmatter.name}`);
             const prompt = buildUpdatePrompt(
-              skill.body,
+              root,
+              skill,
               repoName,
               repoPath,
               repoDocsDir,

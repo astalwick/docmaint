@@ -1,6 +1,9 @@
 import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
 import path from "node:path";
+import { loadMemoryFile } from "./memory.js";
+import { loadMixin, projectMixinsDir } from "./mixins.js";
+import type { Skill } from "./skills.js";
 
 const require = createRequire(import.meta.url);
 const JsonlParser = require("stream-json/jsonl/Parser.js");
@@ -13,8 +16,52 @@ export type InvokeOpts = {
   agent: string;
 };
 
+function buildSkillInstructions(root: string, skill: Skill): string {
+  const mixinNames = Array.from(new Set(skill.frontmatter.includes ?? []));
+  const mixins = mixinNames.map((name) => loadMixin(path.join(projectMixinsDir(root), name)));
+  const memoryNames = Array.from(
+    new Set([
+      ...(skill.frontmatter.memory ?? []),
+      ...mixins.flatMap((mixin) => mixin.frontmatter.memory ?? []),
+    ]),
+  );
+
+  const sections: string[] = [];
+
+  for (const memoryName of memoryNames) {
+    const contents = loadMemoryFile(root, memoryName).trim();
+    if (!contents) {
+      sections.push([
+        `## Memory: ${memoryName}`,
+        `The current contents of .docmaint/memory/${memoryName}.yaml are empty.`,
+      ].join("\n"));
+      continue;
+    }
+
+    sections.push([
+      `## Memory: ${memoryName}`,
+      `The following is the current contents of .docmaint/memory/${memoryName}.yaml:`,
+      "```yaml",
+      contents,
+      "```",
+    ].join("\n"));
+  }
+
+  sections.push(skill.body);
+
+  for (const mixin of mixins) {
+    sections.push([
+      `## Additional behavior: ${mixin.frontmatter.name}`,
+      mixin.body,
+    ].join("\n\n"));
+  }
+
+  return sections.join("\n\n");
+}
+
 export function buildPrompt(
-  skillBody: string,
+  root: string,
+  skill: Skill,
   repoName: string,
   repoPath: string,
   docsDir: string,
@@ -22,7 +69,7 @@ export function buildPrompt(
   return [
     `You are documenting the repository "${repoName}" at ${repoPath}. Write documentation files under ${docsDir}.`,
     "",
-    skillBody,
+    buildSkillInstructions(root, skill),
     "",
     `Create an index.md in ${docsDir} that links to all other docs you create.`,
     `All files must be written under ${docsDir}.`,
@@ -30,7 +77,8 @@ export function buildPrompt(
 }
 
 export function buildUpdatePrompt(
-  skillBody: string,
+  root: string,
+  skill: Skill,
   repoName: string,
   repoPath: string,
   docsDir: string,
@@ -44,7 +92,7 @@ export function buildUpdatePrompt(
     "",
     "Update the existing docs to reflect these changes. Do not rewrite docs from scratch — patch what needs updating.",
     "",
-    skillBody,
+    buildSkillInstructions(root, skill),
     "",
     `All files must be written under ${docsDir}.`,
   ].join("\n");

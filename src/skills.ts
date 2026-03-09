@@ -10,6 +10,8 @@ export type SkillFrontmatter = {
   allowed_targets: string[];
   output_mode: string;
   file_patterns?: string[];
+  memory?: string[];
+  includes?: string[];
 };
 
 export type Skill = {

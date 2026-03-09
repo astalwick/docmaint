@@ -23,11 +23,18 @@ function writeSkill(dir: string, name: string, frontmatter: string, body: string
 
 test("loadSkill parses frontmatter and body from a SKILL.md", () => {
   const tmp = makeTmpDir();
-  writeSkill(tmp, "test-skill", 'name: test-skill\ndescription: A test skill.\nallowed_targets:\n  - "docs/**"\noutput_mode: create', "# Purpose\n\nDo the thing.");
+  writeSkill(
+    tmp,
+    "test-skill",
+    'name: test-skill\ndescription: A test skill.\nallowed_targets:\n  - "docs/**"\noutput_mode: create\nmemory:\n  - subsystems\nincludes:\n  - subsystem-discovery',
+    "# Purpose\n\nDo the thing.",
+  );
 
   const skill = loadSkill(path.join(tmp, "test-skill"));
   expect(skill.frontmatter.name).toBe("test-skill");
   expect(skill.frontmatter.allowed_targets).toEqual(["docs/**"]);
+  expect(skill.frontmatter.memory).toEqual(["subsystems"]);
+  expect(skill.frontmatter.includes).toEqual(["subsystem-discovery"]);
   expect(skill.body).toContain("# Purpose");
 
   fs.rmSync(tmp, { recursive: true });

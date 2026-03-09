@@ -50,7 +50,7 @@ mockModule("../git.js", () => ({
 const { registerUpdateCommand } = await import("./update.js");
 
 function makeTmpDir(): string {
-  return fs.mkdtempSync(path.join(os.tmpdir(), "docmaint-test-"));
+  return fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "docmaint-test-")));
 }
 
 let root = "";
@@ -127,7 +127,8 @@ test("update uses --docs-dir over config docs dir", async () => {
 
   expect(getChangedFilesMock).toHaveBeenCalledWith(path.resolve(process.cwd(), "."), "abc123-resolved");
   expect(buildUpdatePromptMock).toHaveBeenCalledWith(
-    "# Skill",
+    root,
+    expect.objectContaining({ body: "# Skill" }),
     expect.any(String),
     path.resolve(process.cwd(), "."),
     "tmpdocs/",

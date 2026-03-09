@@ -1,7 +1,10 @@
 import type { Command } from "commander";
+import fs from "node:fs";
 import path from "node:path";
 import { loadConfig, createDefaultConfig, createMultiRepoConfig, configDir } from "../config.js";
 import { copyBuiltinSkills, loadAllSkills, projectSkillsDir } from "../skills.js";
+import { copyBuiltinMixins } from "../mixins.js";
+import { memoryDir } from "../memory.js";
 import { buildPrompt, detectAgentBackend, invokeAgent } from "../agent.js";
 import { writeState } from "../state.js";
 import { getCurrentCommit } from "../git.js";
@@ -34,6 +37,8 @@ export function registerInitCommand(program: Command) {
       }
 
       copyBuiltinSkills(root);
+      copyBuiltinMixins(root);
+      fs.mkdirSync(memoryDir(root), { recursive: true });
       const skillsDir = projectSkillsDir(root);
       const allSkills = loadAllSkills(skillsDir);
 
@@ -81,7 +86,7 @@ export function registerInitCommand(program: Command) {
 
         for (const skill of skills) {
           console.log(`Running skill: ${skill.frontmatter.name}`);
-          const prompt = buildPrompt(skill.body, repoName, repoPath, repoDocsDir);
+          const prompt = buildPrompt(root, skill, repoName, repoPath, repoDocsDir);
           const result = await invokeAgent({
             prompt,
             workingDir,

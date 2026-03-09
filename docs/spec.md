@@ -89,21 +89,23 @@ Flags:
 
 ### `docmaint ls`
 
-List available skills.
+List available skills and mixins.
 
-```
-docmaint ls                            # list all skills
-docmaint ls --detail                   # show descriptions
+``` 
+docmaint ls                            # list all skills and mixins
 ```
 
 Output:
 
 ```
+Skills:
 architecture-overview     High-level architecture overview
-subsystem-deep-dive       Deep dive into a specific subsystem or service
+subsystem-deep-dive       Deep dive into specific subsystems or services
 shared-patterns           Document recurring patterns and conventions
-service-interactions      How services communicate and depend on each other
 repo-summary              Quick TL;DR and onboarding summary
+
+Mixins:
+subsystem-discovery       Discover and record subsystems encountered during documentation work
 ```
 
 ### `docmaint status`
@@ -165,6 +167,8 @@ docs/
 .docmaint/
   config.yaml                   # project configuration
   state.yaml                    # high-water mark (last run commit, timestamp)
+  memory/                       # agent-readable persistent memory stores
+    subsystems.yaml
   skills/                       # skill definitions (built-in + custom)
     architecture-overview/
       SKILL.md
@@ -176,6 +180,9 @@ docs/
       SKILL.md
     repo-summary/
       SKILL.md
+  mixins/                       # composable secondary behaviors
+    subsystem-discovery/
+      MIXIN.md
 ```
 
 ---
@@ -278,6 +285,10 @@ file_patterns:                   # which changed files make this skill relevant
   - "services/**"
   - "*.proto"
   - "*.graphql"
+memory:                          # memory stores to include in the prompt
+  - subsystems
+includes:                        # mixins whose instructions should be appended
+  - subsystem-discovery
 ---
 ```
 
@@ -287,7 +298,9 @@ Fields:
 - `description` — One-line human-readable description.
 - `allowed_targets` — Which doc files this skill may create or modify. Supports globs.
 - `output_mode` — Whether the skill patches an existing doc, creates a new one, or either.
-- `file_patterns` — Glob patterns for source files. If any changed files match, this skill is relevant during `update`. If omitted, the skill is always considered relevant.
+- `file_patterns` — Glob patterns for source files. If any changed files match, this skill is relevant during `update`. If omitted, the skill is on-demand only.
+- `memory` — Names of memory stores under `.docmaint/memory/` whose YAML contents should be included in the prompt.
+- `includes` — Names of mixins under `.docmaint/mixins/` whose bodies should be appended to the skill instructions.
 
 That's the full frontmatter. No input schemas, no output schemas, no version numbers, no trigger condition enums.
 
@@ -317,12 +330,14 @@ These sections are guidance for the agent, not machine-parsed. The agent reads t
 - Produces a high-level architecture doc: major subsystems, boundaries, data flows, key dependencies.
 - Target: `docs/architecture.md`
 - Relevant for: changes to service boundaries, module structure, major new components.
+- Includes the `subsystem-discovery` mixin so it can record newly encountered subsystems while doing architecture work.
 
 #### `subsystem-deep-dive`
-- Produces a focused deep-dive doc for a specific subsystem, service, or major module.
+- Produces focused deep-dive docs for the subsystems recorded in memory.
 - Target: `docs/subsystems/<name>.md`
 - Relevant for: significant changes within a subsystem.
-- Note: this skill may be invoked multiple times per run (once per affected subsystem). The planner determines which subsystems to document based on where changes occurred.
+- Reads `.docmaint/memory/subsystems.yaml` and can also update that memory via the `subsystem-discovery` mixin.
+- On update, the agent uses subsystem `file_patterns` from memory plus the changed files list to decide which subsystem docs need attention.
 
 #### `shared-patterns`
 - Documents recurring patterns and conventions (error handling, event structure, DI patterns, etc.).
@@ -342,6 +357,77 @@ Users can:
 - Add new skills by creating a new directory under `.docmaint/skills/` with a `SKILL.md`.
 - Remove skills they don't want by deleting the directory.
 - Org-level skills can be distributed by copying the skills directory or publishing a repo of skill definitions.
+
+## Memory
+
+Memory is agent-facing persistent knowledge that lives under `.docmaint/memory/`.
+
+Each memory store is just a YAML file named by convention, for example:
+
+```text
+.docmaint/memory/subsystems.yaml
+```
+
+`docmaint` does not interpret or validate the contents. Its job is:
+
+- create the `.docmaint/memory/` directory during `init`
+- include requested memory files in prompts
+- leave the structure of each memory file to the skill or mixin instructions
+
+Skills and mixins reference memory stores by name in frontmatter:
+
+```yaml
+memory:
+  - subsystems
+```
+
+That causes the contents of `.docmaint/memory/subsystems.yaml` to be included in the assembled prompt. If the file is empty or missing, the prompt says so.
+
+Memory is different from `.docmaint/state.yaml`:
+
+- `state.yaml` is docmaint's internal bookkeeping
+- memory files are shared working knowledge for the agent across runs
+
+## Mixins
+
+Mixins are composable instruction blocks that skills can include.
+
+Each mixin lives in `.docmaint/mixins/<mixin-name>/MIXIN.md` and uses the same basic shape as a skill: YAML frontmatter followed by markdown instructions.
+
+Example:
+
+```yaml
+---
+name: subsystem-discovery
+description: Discover and record subsystems encountered during documentation work.
+memory:
+  - subsystems
+---
+
+# Purpose
+
+Track subsystems encountered during the primary task.
+```
+
+Mixin fields:
+
+- `name` — Identifier for the mixin.
+- `description` — One-line description shown by `docmaint ls`.
+- `memory` — Optional memory stores the mixin reads or updates.
+
+Skills opt into mixins with:
+
+```yaml
+includes:
+  - subsystem-discovery
+```
+
+When `docmaint` builds a prompt for that skill, it:
+
+1. Loads the requested mixins.
+2. Collects memory from both the skill and included mixins.
+3. Includes each memory file once.
+4. Appends mixin bodies after the skill body as additional behavior.
 
 ### Skill resolution during `update`
 
@@ -372,10 +458,12 @@ claude -p "<assembled prompt>" --allowedTools Read Edit Write \
 The assembled prompt includes:
 
 1. **Role and context.** "You are updating documentation for repository X. Here is what changed since the last documentation run."
-2. **The skill body.** The full SKILL.md body (everything below frontmatter).
-3. **Changed files.** The list of files that changed (and optionally the diff).
-4. **Existing doc.** The current contents of the target doc file (if it exists).
-5. **Source context.** Relevant source files the agent should read. For large repos, this is scoped by the skill's `file_patterns` and the changed file list rather than dumping the whole repo.
+2. **Memory contents.** Any memory files requested by the skill or its mixins.
+3. **The skill body.** The full SKILL.md body (everything below frontmatter).
+4. **Mixin bodies.** Any included mixin instructions, appended as secondary behavior.
+5. **Changed files.** The list of files that changed (and optionally the diff).
+6. **Existing doc.** The current contents of the target doc file (if it exists).
+7. **Source context.** Relevant source files the agent should read. For large repos, this is scoped by the skill's `file_patterns` and the changed file list rather than dumping the whole repo.
 
 ### What the agent does
 
@@ -432,9 +520,10 @@ This:
 
 1. Creates `.docmaint/config.yaml` listing all six repos.
 2. Copies default skills into `.docmaint/skills/`.
-3. Runs each skill against each repo.
-4. Produces a `docs/` folder with overviews, subsystem docs, patterns, and a service interaction map.
-5. Records each repo's current commit in `state.yaml`.
+3. Copies default mixins into `.docmaint/mixins/` and creates `.docmaint/memory/`.
+4. Runs each skill against each repo.
+5. Produces a `docs/` folder with overviews, subsystem docs, patterns, and a service interaction map.
+6. Records each repo's current commit in `state.yaml`.
 
 You now have a navigable set of docs explaining six repos you've never read. As the hackathon progresses:
 
