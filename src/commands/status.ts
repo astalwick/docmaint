@@ -31,10 +31,14 @@ export function registerStatusCommand(program: Command) {
         return;
       }
 
-      const skills = loadAllSkills(skillsDir);
+      const allSkills = loadAllSkills(skillsDir);
+      const repoSkills = allSkills.filter((skill) => skill.frontmatter.scope !== "cross_repo");
+      const crossRepoSkills = allSkills.filter((skill) => skill.frontmatter.scope === "cross_repo");
 
       console.log(`Last run: ${state.last_run.timestamp}`);
       console.log(`Skills run: ${state.last_run.skills_run.join(", ")}`);
+
+      const allChangedFiles: string[] = [];
 
       for (const repo of config.repos) {
         const baselineInput = state.last_run.repos[repo.path]?.commit;
@@ -49,7 +53,8 @@ export function registerStatusCommand(program: Command) {
           const baselineCommit = resolveCommit(repoPath, baselineInput);
           const currentCommit = getCurrentCommit(repoPath);
           const changedFiles = getChangedFiles(repoPath, baselineCommit);
-          const matchedSkills = matchSkills(skills, changedFiles);
+          allChangedFiles.push(...changedFiles);
+          const matchedSkills = matchSkills(repoSkills, changedFiles);
           const ahead = countCommitsAhead(repoPath, baselineCommit, currentCommit);
 
           console.log(`\nRepo ${repo.path}:`);
@@ -73,6 +78,20 @@ export function registerStatusCommand(program: Command) {
           console.log(`\nRepo ${repo.path}: baseline commit ${baselineInput} is not available.`);
           process.exitCode = 1;
           return;
+        }
+      }
+
+      if (crossRepoSkills.length > 0) {
+        const matchedCrossRepo = matchSkills(crossRepoSkills, allChangedFiles);
+
+        console.log(`\nCross-repo:`);
+
+        if (allChangedFiles.length === 0) {
+          console.log("  No changed files across repos.");
+        } else if (matchedCrossRepo.length === 0) {
+          console.log("  No cross-repo skills would run right now.");
+        } else {
+          console.log(`  Skills ready: ${matchedCrossRepo.map((skill) => skill.frontmatter.name).join(", ")}`);
         }
       }
     });

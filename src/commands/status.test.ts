@@ -1,0 +1,164 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { Command } from "commander";
+import { jest } from "@jest/globals";
+
+const loadConfigMock = jest.fn();
+const loadStateMock = jest.fn();
+const loadAllSkillsMock = jest.fn();
+const matchSkillsMock = jest.fn();
+const projectSkillsDirMock = jest.fn();
+const getChangedFilesMock = jest.fn();
+const getCurrentCommitMock = jest.fn();
+const resolveCommitMock = jest.fn();
+const countCommitsAheadMock = jest.fn();
+const mockModule = (jest as typeof jest & {
+  unstable_mockModule: (moduleName: string, factory: () => unknown) => void;
+}).unstable_mockModule;
+
+mockModule("../config.js", () => ({
+  loadConfig: loadConfigMock,
+}));
+
+mockModule("../state.js", () => ({
+  loadState: loadStateMock,
+}));
+
+mockModule("../skills.js", () => ({
+  loadAllSkills: loadAllSkillsMock,
+  matchSkills: matchSkillsMock,
+  projectSkillsDir: projectSkillsDirMock,
+}));
+
+mockModule("../git.js", () => ({
+  getChangedFiles: getChangedFilesMock,
+  getCurrentCommit: getCurrentCommitMock,
+  resolveCommit: resolveCommitMock,
+  countCommitsAhead: countCommitsAheadMock,
+}));
+
+const { registerStatusCommand } = await import("./status.js");
+
+function makeTmpDir(): string {
+  return fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "docmaint-test-")));
+}
+
+let root = "";
+let previousCwd = "";
+
+beforeEach(() => {
+  jest.resetAllMocks();
+  jest.spyOn(console, "log").mockImplementation(() => {});
+
+  root = makeTmpDir();
+  previousCwd = process.cwd();
+  process.chdir(root);
+  fs.mkdirSync(path.join(root, ".docmaint", "skills"), { recursive: true });
+
+  loadConfigMock.mockReturnValue({
+    agent: "claude",
+    docs_dir: "dmdocs/",
+    repos: [{ path: "." }],
+  });
+  loadStateMock.mockReturnValue({
+    last_run: {
+      timestamp: "2026-03-08T00:00:00.000Z",
+      repos: { ".": { commit: "abc123" } },
+      skills_run: [],
+    },
+  });
+  projectSkillsDirMock.mockReturnValue(path.join(root, ".docmaint", "skills"));
+  resolveCommitMock.mockReturnValue("abc123-resolved");
+  getCurrentCommitMock.mockReturnValue("def456");
+  countCommitsAheadMock.mockReturnValue(3);
+  getChangedFilesMock.mockReturnValue(["src/cli.ts"]);
+});
+
+afterEach(() => {
+  process.chdir(previousCwd);
+  fs.rmSync(root, { recursive: true, force: true });
+  jest.restoreAllMocks();
+});
+
+test("status uses repo-scoped skills for per-repo matching", async () => {
+  const program = new Command();
+  registerStatusCommand(program);
+
+  const repoSkill = {
+    frontmatter: { name: "repo-skill", allowed_targets: ["dmdocs/a.md"], file_patterns: ["src/**"], scope: "repo" },
+    body: "# Repo",
+  };
+  const crossSkill = {
+    frontmatter: { name: "cross-skill", allowed_targets: ["dmdocs/b.md"], file_patterns: ["src/**"], scope: "cross_repo" },
+    body: "# Cross",
+  };
+  loadAllSkillsMock.mockReturnValue([repoSkill, crossSkill]);
+  matchSkillsMock.mockReturnValue([repoSkill]);
+
+  await program.parseAsync(["node", "docmaint", "status"], { from: "node" });
+
+  // Per-repo matchSkills should receive only repo-scoped skills
+  expect(matchSkillsMock).toHaveBeenCalledWith(
+    [repoSkill],
+    ["src/cli.ts"],
+  );
+});
+
+test("status shows cross-repo section with matched skills", async () => {
+  const program = new Command();
+  registerStatusCommand(program);
+
+  const repoSkill = {
+    frontmatter: { name: "repo-skill", allowed_targets: ["dmdocs/a.md"], file_patterns: ["src/**"], scope: "repo" },
+    body: "# Repo",
+  };
+  const crossSkill = {
+    frontmatter: { name: "cross-skill", allowed_targets: ["dmdocs/b.md"], file_patterns: ["src/**"], scope: "cross_repo" },
+    body: "# Cross",
+  };
+  loadAllSkillsMock.mockReturnValue([repoSkill, crossSkill]);
+  matchSkillsMock.mockImplementation((skills) =>
+    (skills as Array<{ frontmatter: { scope: string } }>)[0].frontmatter.scope === "cross_repo"
+      ? [crossSkill]
+      : [repoSkill],
+  );
+
+  await program.parseAsync(["node", "docmaint", "status"], { from: "node" });
+
+  expect(console.log).toHaveBeenCalledWith("\nCross-repo:");
+  expect(console.log).toHaveBeenCalledWith("  Skills ready: cross-skill");
+});
+
+test("status cross-repo section reports no changes when repos are up to date", async () => {
+  const program = new Command();
+  registerStatusCommand(program);
+
+  const crossSkill = {
+    frontmatter: { name: "cross-skill", allowed_targets: ["dmdocs/b.md"], file_patterns: ["src/**"], scope: "cross_repo" },
+    body: "# Cross",
+  };
+  loadAllSkillsMock.mockReturnValue([crossSkill]);
+  getChangedFilesMock.mockReturnValue([]);
+
+  await program.parseAsync(["node", "docmaint", "status"], { from: "node" });
+
+  expect(console.log).toHaveBeenCalledWith("\nCross-repo:");
+  expect(console.log).toHaveBeenCalledWith("  No changed files across repos.");
+});
+
+test("status omits cross-repo section when no cross-repo skills exist", async () => {
+  const program = new Command();
+  registerStatusCommand(program);
+
+  loadAllSkillsMock.mockReturnValue([{
+    frontmatter: { name: "repo-skill", allowed_targets: ["dmdocs/a.md"], file_patterns: ["src/**"] },
+    body: "# Repo",
+  }]);
+  matchSkillsMock.mockReturnValue([]);
+
+  await program.parseAsync(["node", "docmaint", "status"], { from: "node" });
+
+  const logCalls = (console.log as jest.Mock).mock.calls.map((c) => c[0]);
+  expect(logCalls).not.toContainEqual("\nCross-repo:");
+});
