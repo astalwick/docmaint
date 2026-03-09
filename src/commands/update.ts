@@ -15,7 +15,8 @@ export function registerUpdateCommand(program: Command) {
     .option("--docs-dir <path>", "Override which docs directory to use for this run")
     .option("--since <commit>", "Override the baseline commit for this run")
     .option("-s, --skill <name...>", "Run only the named skill(s)")
-    .action(async (opts: { agent?: string; docsDir?: string; since?: string; skill?: string[] }) => {
+    .option("--repos <paths>", "Only process the named repo(s) (comma-separated)")
+    .action(async (opts: { agent?: string; docsDir?: string; since?: string; skill?: string[]; repos?: string }) => {
       const root = process.cwd();
 
       const config = loadConfig(root);
@@ -56,6 +57,15 @@ export function registerUpdateCommand(program: Command) {
       }
       const repoSkills = selectedSkills.filter((skill) => skill.frontmatter.scope !== "cross_repo");
       const crossRepoSkills = selectedSkills.filter((skill) => skill.frontmatter.scope === "cross_repo");
+
+      if (opts.repos) {
+        const filterPaths = opts.repos.split(",").map((p) => path.resolve(root, p.trim()));
+        config.repos = config.repos.filter((repo) => filterPaths.includes(path.resolve(root, repo.path)));
+        if (config.repos.length === 0) {
+          console.log("No repos matched the --repos filter.");
+          return;
+        }
+      }
 
       const agent = opts.agent ?? config.agent;
       const docsDir = opts.docsDir ?? config.docs_dir;

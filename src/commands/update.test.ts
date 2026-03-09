@@ -186,6 +186,33 @@ test("update sets non-zero exit code when a skill fails", async () => {
   expect(process.exitCode).toBe(1);
 });
 
+test("update --repos filters to named repos", async () => {
+  const program = new Command();
+  registerUpdateCommand(program);
+  loadConfigMock.mockReturnValue({
+    agent: "claude",
+    docs_dir: "dmdocs/",
+    repos: [{ path: "apps/gateway", name: "gateway" }, { path: "apps/billing", name: "billing" }],
+  });
+  loadStateMock.mockReturnValue({
+    last_run: {
+      timestamp: "2026-03-08T00:00:00.000Z",
+      repos: {
+        "apps/gateway": { commit: "gateway-base" },
+        "apps/billing": { commit: "billing-base" },
+      },
+      skills_run: [],
+    },
+  });
+  resolveCommitMock.mockReturnValue("resolved");
+  getCurrentCommitMock.mockReturnValue("head");
+
+  await program.parseAsync(["node", "docmaint", "update", "--repos", "apps/gateway"], { from: "node" });
+
+  expect(resolveCommitMock).toHaveBeenCalledTimes(1);
+  expect(resolveCommitMock).toHaveBeenCalledWith(path.resolve(root, "apps/gateway"), "gateway-base");
+});
+
 test("update runs matching cross-repo skills once with grouped changed files", async () => {
   const program = new Command();
   registerUpdateCommand(program);

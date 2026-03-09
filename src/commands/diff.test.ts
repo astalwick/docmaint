@@ -24,9 +24,12 @@ mockModule("../state.js", () => ({
   loadState: loadStateMock,
 }));
 
+const matchSkillsMock = jest.fn();
+
 mockModule("../skills.js", () => ({
   explainSkillMatches: explainSkillMatchesMock,
   loadAllSkills: loadAllSkillsMock,
+  matchSkills: matchSkillsMock,
   projectSkillsDir: projectSkillsDirMock,
 }));
 
@@ -39,7 +42,7 @@ mockModule("../git.js", () => ({
 const { registerDiffCommand } = await import("./diff.js");
 
 function makeTmpDir(): string {
-  return fs.mkdtempSync(path.join(os.tmpdir(), "docmaint-test-"));
+  return fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "docmaint-test-")));
 }
 
 let root = "";
@@ -143,4 +146,104 @@ test("diff exits early when no skills are available", async () => {
   await program.parseAsync(["node", "docmaint", "diff"], { from: "node" });
 
   expect(console.log).toHaveBeenCalledWith("No skills found. Run `docmaint init` or `docmaint refresh-skills`.");
+});
+
+test("diff --skill filters output to named skills", async () => {
+  const program = new Command();
+  registerDiffCommand(program);
+  loadAllSkillsMock.mockReturnValue([
+    {
+      frontmatter: { name: "skill-a", allowed_targets: ["dmdocs/a.md"], file_patterns: ["src/**"], scope: "repo" },
+      body: "# A",
+    },
+    {
+      frontmatter: { name: "skill-b", allowed_targets: ["dmdocs/b.md"], file_patterns: ["lib/**"], scope: "repo" },
+      body: "# B",
+    },
+  ]);
+  explainSkillMatchesMock.mockReturnValue([
+    {
+      skill: {
+        frontmatter: { name: "skill-a", allowed_targets: ["dmdocs/a.md"] },
+        body: "# A",
+      },
+      matchedFiles: ["src/cli.ts"],
+      matchedPatterns: ["src/**"],
+    },
+  ]);
+
+  await program.parseAsync(["node", "docmaint", "diff", "--skill", "skill-a"], { from: "node" });
+
+  // explainSkillMatches should only receive the filtered skill
+  expect(explainSkillMatchesMock).toHaveBeenCalledWith(
+    [expect.objectContaining({ frontmatter: expect.objectContaining({ name: "skill-a" }) })],
+    expect.any(Array),
+  );
+});
+
+test("diff --skill rejects unknown skill names", async () => {
+  const program = new Command();
+  registerDiffCommand(program);
+
+  await program.parseAsync(["node", "docmaint", "diff", "--skill", "nonexistent"], { from: "node" });
+
+  expect(console.error).toHaveBeenCalledWith("Unknown skill(s): nonexistent");
+  expect(process.exitCode).toBe(1);
+});
+
+test("diff --repos filters to named repos", async () => {
+  const program = new Command();
+  registerDiffCommand(program);
+  loadConfigMock.mockReturnValue({
+    agent: "claude",
+    docs_dir: "dmdocs/",
+    repos: [{ path: "apps/gateway", name: "gateway" }, { path: "apps/billing", name: "billing" }],
+  });
+  loadStateMock.mockReturnValue({
+    last_run: {
+      timestamp: "2026-03-08T00:00:00.000Z",
+      repos: {
+        "apps/gateway": { commit: "gw-base" },
+        "apps/billing": { commit: "bill-base" },
+      },
+      skills_run: [],
+    },
+  });
+  explainSkillMatchesMock.mockReturnValue([]);
+  resolveCommitMock.mockReturnValue("resolved");
+  getCurrentCommitMock.mockReturnValue("head");
+
+  await program.parseAsync(["node", "docmaint", "diff", "--repos", "apps/billing"], { from: "node" });
+
+  expect(resolveCommitMock).toHaveBeenCalledTimes(1);
+  expect(resolveCommitMock).toHaveBeenCalledWith(path.resolve(root, "apps/billing"), "bill-base");
+});
+
+test("diff shows cross-repo skills that would match", async () => {
+  const program = new Command();
+  registerDiffCommand(program);
+  loadAllSkillsMock.mockReturnValue([
+    {
+      frontmatter: { name: "repo-skill", allowed_targets: ["dmdocs/overview.md"], file_patterns: ["src/**"], scope: "repo" },
+      body: "# Repo",
+    },
+    {
+      frontmatter: { name: "cross-skill", allowed_targets: ["dmdocs/interactions.md"], file_patterns: ["services/**"], scope: "cross_repo" },
+      body: "# Cross",
+    },
+  ]);
+  explainSkillMatchesMock.mockImplementation((skills) => {
+    return (skills as Array<{ frontmatter: { name: string } }>)
+      .filter((s) => s.frontmatter.name === "cross-skill")
+      .map((s) => ({
+        skill: s,
+        matchedFiles: ["services/api.ts"],
+        matchedPatterns: ["services/**"],
+      }));
+  });
+
+  await program.parseAsync(["node", "docmaint", "diff"], { from: "node" });
+
+  expect(console.log).toHaveBeenCalledWith("\nCross-repo:");
+  expect(console.log).toHaveBeenCalledWith("    - cross-skill");
 });
