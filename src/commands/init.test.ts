@@ -12,6 +12,7 @@ const copyBuiltinSkillsMock = jest.fn();
 const copyBuiltinMixinsMock = jest.fn();
 const loadAllSkillsMock = jest.fn();
 const projectSkillsDirMock = jest.fn();
+const buildCrossRepoPromptMock = jest.fn();
 const buildPromptMock = jest.fn();
 const detectAgentBackendMock = jest.fn();
 const invokeAgentMock = jest.fn();
@@ -43,6 +44,7 @@ mockModule("../memory.js", () => ({
 }));
 
 mockModule("../agent.js", () => ({
+  buildCrossRepoPrompt: buildCrossRepoPromptMock,
   buildPrompt: buildPromptMock,
   detectAgentBackend: detectAgentBackendMock,
   invokeAgent: invokeAgentMock,
@@ -88,6 +90,7 @@ beforeEach(() => {
       body: "# Skill",
     },
   ]);
+  buildCrossRepoPromptMock.mockReturnValue("cross-repo-prompt");
   buildPromptMock.mockReturnValue("prompt");
   detectAgentBackendMock.mockReturnValue("codex");
   invokeAgentMock.mockImplementation(async () => ({ exitCode: 0 }));
@@ -136,4 +139,46 @@ test("init copies built-in mixins and creates the memory directory", async () =>
 
   expect(copyBuiltinMixinsMock).toHaveBeenCalledWith(root);
   expect(fs.existsSync(path.join(root, ".docmaint", "memory"))).toBe(true);
+});
+
+test("init runs cross-repo skills once from the root after repo skills", async () => {
+  const program = new Command();
+  registerInitCommand(program);
+  loadConfigMock.mockReturnValue({
+    agent: "claude",
+    docs_dir: "dmdocs/",
+    repos: [{ path: "apps/gateway", name: "gateway" }, { path: "apps/billing", name: "billing" }],
+  });
+  loadAllSkillsMock.mockReturnValue([
+    {
+      frontmatter: { name: "repo-skill", description: "Repo skill", allowed_targets: [], output_mode: "create", scope: "repo" },
+      body: "# Repo",
+    },
+    {
+      frontmatter: {
+        name: "cross-skill",
+        description: "Cross repo skill",
+        allowed_targets: [],
+        output_mode: "create",
+        scope: "cross_repo",
+      },
+      body: "# Cross",
+    },
+  ]);
+
+  await program.parseAsync(["node", "docmaint", "init"], { from: "node" });
+
+  expect(buildPromptMock).toHaveBeenCalledTimes(2);
+  expect(buildCrossRepoPromptMock).toHaveBeenCalledWith(
+    root,
+    expect.objectContaining({ body: "# Cross" }),
+    [
+      { name: "gateway", path: path.resolve(root, "apps/gateway") },
+      { name: "billing", path: path.resolve(root, "apps/billing") },
+    ],
+    "dmdocs/",
+  );
+  expect(invokeAgentMock).toHaveBeenLastCalledWith(
+    expect.objectContaining({ prompt: "cross-repo-prompt", workingDir: root }),
+  );
 });

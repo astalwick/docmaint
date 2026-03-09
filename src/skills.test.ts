@@ -40,6 +40,31 @@ test("loadSkill parses frontmatter and body from a SKILL.md", () => {
   fs.rmSync(tmp, { recursive: true });
 });
 
+test('loadSkill defaults scope to "repo" when omitted', () => {
+  const tmp = makeTmpDir();
+  writeSkill(tmp, "test-skill", "name: test-skill\ndescription: A test skill.\nallowed_targets: []\noutput_mode: create", "body");
+
+  const skill = loadSkill(path.join(tmp, "test-skill"));
+  expect(skill.frontmatter.scope).toBe("repo");
+
+  fs.rmSync(tmp, { recursive: true });
+});
+
+test('loadSkill parses scope when set to "cross_repo"', () => {
+  const tmp = makeTmpDir();
+  writeSkill(
+    tmp,
+    "test-skill",
+    "name: test-skill\ndescription: A test skill.\nallowed_targets: []\noutput_mode: create\nscope: cross_repo",
+    "body",
+  );
+
+  const skill = loadSkill(path.join(tmp, "test-skill"));
+  expect(skill.frontmatter.scope).toBe("cross_repo");
+
+  fs.rmSync(tmp, { recursive: true });
+});
+
 test("listSkills finds all skills in a directory", () => {
   const tmp = makeTmpDir();
   writeSkill(tmp, "skill-a", "name: skill-a\ndescription: First.\nallowed_targets: []\noutput_mode: create", "body a");

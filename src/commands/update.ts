@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { loadConfig } from "../config.js";
 import { loadAllSkills, matchSkills, projectSkillsDir } from "../skills.js";
-import { buildUpdatePrompt, detectAgentBackend, invokeAgent } from "../agent.js";
+import { buildCrossRepoUpdatePrompt, buildUpdatePrompt, detectAgentBackend, invokeAgent } from "../agent.js";
 import { loadState, writeState } from "../state.js";
 import { getChangedFiles, getCurrentCommit, resolveCommit } from "../git.js";
 
@@ -54,6 +54,8 @@ export function registerUpdateCommand(program: Command) {
         }
         selectedSkills = allSkills.filter((skill) => opts.skill!.includes(skill.frontmatter.name));
       }
+      const repoSkills = selectedSkills.filter((skill) => skill.frontmatter.scope !== "cross_repo");
+      const crossRepoSkills = selectedSkills.filter((skill) => skill.frontmatter.scope === "cross_repo");
 
       const agent = opts.agent ?? config.agent;
       const docsDir = opts.docsDir ?? config.docs_dir;
@@ -63,6 +65,8 @@ export function registerUpdateCommand(program: Command) {
       console.log(`Docs dir: ${docsDir}`);
 
       const repos: Record<string, { commit: string }> = {};
+      const changedFilesByRepo: Record<string, string[]> = {};
+      const reposInScope: Array<{ name: string; path: string }> = [];
       const skillsSucceeded: string[] = [];
 
       for (const repo of config.repos) {
@@ -88,7 +92,7 @@ export function registerUpdateCommand(program: Command) {
               : root;
           const currentCommit = getCurrentCommit(repoPath);
           const changedFiles = getChangedFiles(repoPath, baselineCommit);
-          const skills = opts.skill ? selectedSkills : matchSkills(allSkills, changedFiles);
+          const skills = opts.skill ? repoSkills : matchSkills(repoSkills, changedFiles);
 
           repos[repo.path] = { commit: currentCommit };
 
@@ -101,6 +105,9 @@ export function registerUpdateCommand(program: Command) {
             console.log("  No changed files since baseline.");
             continue;
           }
+
+          reposInScope.push({ name: repoName, path: repoPath });
+          changedFilesByRepo[repoName] = changedFiles;
 
           console.log(`  Changed files: ${changedFiles.length}`);
 
@@ -140,6 +147,32 @@ export function registerUpdateCommand(program: Command) {
           console.error(`Repo ${repo.path}: baseline commit ${baselineInput} is not available.`);
           process.exitCode = 1;
           return;
+        }
+      }
+
+      const changedFiles = Object.values(changedFilesByRepo).flat();
+      const matchedCrossRepoSkills = opts.skill ? crossRepoSkills : matchSkills(crossRepoSkills, changedFiles);
+
+      if (changedFiles.length > 0 && matchedCrossRepoSkills.length > 0) {
+        console.log(`\nCross-repo docs: ${docsDir}`);
+        console.log(`  Changed files across repos: ${changedFiles.length}`);
+        console.log(`  Skills to run: ${matchedCrossRepoSkills.map((skill) => skill.frontmatter.name).join(", ")}`);
+
+        for (const skill of matchedCrossRepoSkills) {
+          console.log(`Running skill: ${skill.frontmatter.name}`);
+          const prompt = buildCrossRepoUpdatePrompt(root, skill, reposInScope, docsDir, changedFilesByRepo);
+          const result = await invokeAgent({
+            prompt,
+            workingDir: root,
+            agent,
+          });
+
+          if (result.exitCode !== 0) {
+            console.error(`Skill ${skill.frontmatter.name} failed (exit code ${result.exitCode})`);
+            hadSkillFailures = true;
+          } else {
+            skillsSucceeded.push(skill.frontmatter.name);
+          }
         }
       }
 

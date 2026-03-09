@@ -8,6 +8,7 @@ const loadConfigMock = jest.fn();
 const loadAllSkillsMock = jest.fn();
 const matchSkillsMock = jest.fn();
 const projectSkillsDirMock = jest.fn();
+const buildCrossRepoUpdatePromptMock = jest.fn();
 const buildUpdatePromptMock = jest.fn();
 const detectAgentBackendMock = jest.fn();
 const invokeAgentMock = jest.fn();
@@ -31,6 +32,7 @@ mockModule("../skills.js", () => ({
 }));
 
 mockModule("../agent.js", () => ({
+  buildCrossRepoUpdatePrompt: buildCrossRepoUpdatePromptMock,
   buildUpdatePrompt: buildUpdatePromptMock,
   detectAgentBackend: detectAgentBackendMock,
   invokeAgent: invokeAgentMock,
@@ -86,6 +88,7 @@ beforeEach(() => {
       body: "# Skill",
     },
   ]);
+  buildCrossRepoUpdatePromptMock.mockReturnValue("cross-repo-prompt");
   buildUpdatePromptMock.mockReturnValue("prompt");
   detectAgentBackendMock.mockReturnValue("codex");
   invokeAgentMock.mockImplementation(async () => ({ exitCode: 0 }));
@@ -181,4 +184,71 @@ test("update sets non-zero exit code when a skill fails", async () => {
   await program.parseAsync(["node", "docmaint", "update"], { from: "node" });
 
   expect(process.exitCode).toBe(1);
+});
+
+test("update runs matching cross-repo skills once with grouped changed files", async () => {
+  const program = new Command();
+  registerUpdateCommand(program);
+  loadConfigMock.mockReturnValue({
+    agent: "claude",
+    docs_dir: "dmdocs/",
+    repos: [{ path: "apps/gateway", name: "gateway" }, { path: "apps/billing", name: "billing" }],
+  });
+  loadStateMock.mockReturnValue({
+    last_run: {
+      timestamp: "2026-03-08T00:00:00.000Z",
+      repos: {
+        "apps/gateway": { commit: "gateway-base" },
+        "apps/billing": { commit: "billing-base" },
+      },
+      skills_run: [],
+    },
+  });
+  loadAllSkillsMock.mockReturnValue([
+    {
+      frontmatter: { name: "repo-skill", allowed_targets: [], scope: "repo", file_patterns: ["src/**"] },
+      body: "# Repo",
+    },
+    {
+      frontmatter: {
+        name: "cross-skill",
+        allowed_targets: [],
+        scope: "cross_repo",
+        file_patterns: ["services/**"],
+      },
+      body: "# Cross",
+    },
+  ]);
+  resolveCommitMock.mockImplementation((repoPath, baseline) => `${path.basename(repoPath as string)}-${baseline as string}`);
+  getCurrentCommitMock.mockImplementation((repoPath) => `${path.basename(repoPath as string)}-head`);
+  getChangedFilesMock.mockImplementation((repoPath) => {
+    if ((repoPath as string).endsWith("gateway")) return ["src/routes/orders.ts"];
+    return ["services/invoices.ts"];
+  });
+  matchSkillsMock.mockImplementation((skills, changedFiles) => {
+    return (skills as Array<{ frontmatter: { scope?: string } }>).filter((skill) => {
+      if (skill.frontmatter.scope === "cross_repo") return (changedFiles as string[]).includes("services/invoices.ts");
+      return (changedFiles as string[]).includes("src/routes/orders.ts");
+    });
+  });
+
+  await program.parseAsync(["node", "docmaint", "update"], { from: "node" });
+
+  expect(buildUpdatePromptMock).toHaveBeenCalledTimes(1);
+  expect(buildCrossRepoUpdatePromptMock).toHaveBeenCalledWith(
+    root,
+    expect.objectContaining({ body: "# Cross" }),
+    [
+      { name: "gateway", path: path.resolve(root, "apps/gateway") },
+      { name: "billing", path: path.resolve(root, "apps/billing") },
+    ],
+    "dmdocs/",
+    {
+      gateway: ["src/routes/orders.ts"],
+      billing: ["services/invoices.ts"],
+    },
+  );
+  expect(invokeAgentMock).toHaveBeenLastCalledWith(
+    expect.objectContaining({ prompt: "cross-repo-prompt", workingDir: root }),
+  );
 });

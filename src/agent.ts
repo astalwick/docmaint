@@ -98,6 +98,53 @@ export function buildUpdatePrompt(
   ].join("\n");
 }
 
+export function buildCrossRepoPrompt(
+  root: string,
+  skill: Skill,
+  repos: Array<{ name: string; path: string }>,
+  docsDir: string,
+): string {
+  return [
+    `You are documenting interactions across multiple repositories. Write documentation under ${docsDir}.`,
+    "",
+    "Repositories in scope:",
+    ...repos.map((repo) => `  - ${repo.name} at ${repo.path}`),
+    "",
+    buildSkillInstructions(root, skill),
+    "",
+    `All files must be written under ${docsDir}.`,
+  ].join("\n");
+}
+
+export function buildCrossRepoUpdatePrompt(
+  root: string,
+  skill: Skill,
+  repos: Array<{ name: string; path: string }>,
+  docsDir: string,
+  changedFilesByRepo: Record<string, string[]>,
+): string {
+  return [
+    `You are updating cross-repository documentation. Documentation lives under ${docsDir}.`,
+    "",
+    "Repositories in scope:",
+    ...repos.flatMap((repo) => {
+      const changedFiles = changedFilesByRepo[repo.name] ?? [];
+      if (changedFiles.length === 0) return [];
+      return [
+        `  - ${repo.name} at ${repo.path}`,
+        "    Changed files:",
+        ...changedFiles.map((file) => `      - ${file}`),
+      ];
+    }),
+    "",
+    "Update the existing docs to reflect these changes. Do not rewrite from scratch.",
+    "",
+    buildSkillInstructions(root, skill),
+    "",
+    `All files must be written under ${docsDir}.`,
+  ].join("\n");
+}
+
 export function detectAgentBackend(agent: string): AgentBackendName | null {
   const binaryName = path.basename(agent).toLowerCase();
   if (binaryName.includes("claude")) return "claude";

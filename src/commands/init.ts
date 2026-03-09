@@ -5,7 +5,7 @@ import { loadConfig, createDefaultConfig, createMultiRepoConfig, configDir } fro
 import { copyBuiltinSkills, loadAllSkills, projectSkillsDir } from "../skills.js";
 import { copyBuiltinMixins } from "../mixins.js";
 import { memoryDir } from "../memory.js";
-import { buildPrompt, detectAgentBackend, invokeAgent } from "../agent.js";
+import { buildCrossRepoPrompt, buildPrompt, detectAgentBackend, invokeAgent } from "../agent.js";
 import { writeState } from "../state.js";
 import { getCurrentCommit } from "../git.js";
 
@@ -52,6 +52,8 @@ export function registerInitCommand(program: Command) {
         }
         skills = allSkills.filter((sk) => opts.skill!.includes(sk.frontmatter.name));
       }
+      const repoSkills = skills.filter((skill) => skill.frontmatter.scope !== "cross_repo");
+      const crossRepoSkills = skills.filter((skill) => skill.frontmatter.scope === "cross_repo");
 
       const agent = opts.agent ?? config.agent;
       const docsDir = opts.docsDir ?? config.docs_dir;
@@ -84,12 +86,40 @@ export function registerInitCommand(program: Command) {
             : root;
         console.log(`\nDocumenting ${repoName} at ${repoPath} -> ${repoDocsDir}`);
 
-        for (const skill of skills) {
+        for (const skill of repoSkills) {
           console.log(`Running skill: ${skill.frontmatter.name}`);
           const prompt = buildPrompt(root, skill, repoName, repoPath, repoDocsDir);
           const result = await invokeAgent({
             prompt,
             workingDir,
+            agent,
+          });
+
+          if (result.exitCode !== 0) {
+            console.error(`Skill ${skill.frontmatter.name} failed (exit code ${result.exitCode})`);
+          } else {
+            skillsSucceeded.push(skill.frontmatter.name);
+          }
+        }
+      }
+
+      if (crossRepoSkills.length > 0) {
+        const reposInScope = config.repos.map((repo) => {
+          const repoPath = path.resolve(root, repo.path);
+          return {
+            name: repo.name ?? path.basename(repoPath),
+            path: repoPath,
+          };
+        });
+
+        console.log(`\nDocumenting cross-repo docs -> ${docsDir}`);
+
+        for (const skill of crossRepoSkills) {
+          console.log(`Running skill: ${skill.frontmatter.name}`);
+          const prompt = buildCrossRepoPrompt(root, skill, reposInScope, docsDir);
+          const result = await invokeAgent({
+            prompt,
+            workingDir: root,
             agent,
           });
 

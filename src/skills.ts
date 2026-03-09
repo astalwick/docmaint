@@ -9,6 +9,7 @@ export type SkillFrontmatter = {
   description: string;
   allowed_targets: string[];
   output_mode: string;
+  scope?: "repo" | "cross_repo";
   file_patterns?: string[];
   memory?: string[];
   includes?: string[];
@@ -49,7 +50,10 @@ export function loadSkill(skillDir: string): Skill {
   }
 
   return {
-    frontmatter: fm as unknown as SkillFrontmatter,
+    frontmatter: {
+      ...(fm as unknown as SkillFrontmatter),
+      scope: (fm.scope as SkillFrontmatter["scope"]) ?? "repo",
+    },
     body: match[2].trim(),
   };
 }

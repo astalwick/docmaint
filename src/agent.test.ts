@@ -1,7 +1,13 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { buildPrompt, buildUpdatePrompt, detectAgentBackend } from "./agent.js";
+import {
+  buildCrossRepoPrompt,
+  buildCrossRepoUpdatePrompt,
+  buildPrompt,
+  buildUpdatePrompt,
+  detectAgentBackend,
+} from "./agent.js";
 
 function makeTmpDir(): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), "docmaint-test-"));
@@ -87,6 +93,74 @@ test("buildUpdatePrompt includes repo context, changed files, skill body, and de
   expect(prompt).toContain("## Memory: subsystems");
   expect(prompt).toContain("The current contents of .docmaint/memory/subsystems.yaml are empty.");
   expect(prompt.match(/## Memory: subsystems/g)).toHaveLength(1);
+
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test("buildCrossRepoPrompt includes all repos and skill instructions", () => {
+  const root = makeTmpDir();
+  const prompt = buildCrossRepoPrompt(
+    root,
+    {
+      frontmatter: {
+        name: "service-interactions",
+        description: "Document cross-repo interactions.",
+        allowed_targets: ["dmdocs/interactions.md"],
+        output_mode: "patch_or_create",
+        scope: "cross_repo",
+      },
+      body: "# Purpose\n\nDocument interactions.",
+    },
+    [
+      { name: "gateway", path: "/tmp/gateway" },
+      { name: "billing", path: "/tmp/billing" },
+    ],
+    "dmdocs",
+  );
+
+  expect(prompt).toContain("interactions across multiple repositories");
+  expect(prompt).toContain("gateway at /tmp/gateway");
+  expect(prompt).toContain("billing at /tmp/billing");
+  expect(prompt).toContain("# Purpose");
+  expect(prompt).toContain("Document interactions.");
+  expect(prompt).toContain("All files must be written under dmdocs.");
+
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test("buildCrossRepoUpdatePrompt includes changed files grouped by repo", () => {
+  const root = makeTmpDir();
+  const prompt = buildCrossRepoUpdatePrompt(
+    root,
+    {
+      frontmatter: {
+        name: "service-interactions",
+        description: "Document cross-repo interactions.",
+        allowed_targets: ["dmdocs/interactions.md"],
+        output_mode: "patch_or_create",
+        scope: "cross_repo",
+      },
+      body: "# Purpose\n\nDocument interactions.",
+    },
+    [
+      { name: "gateway", path: "/tmp/gateway" },
+      { name: "billing", path: "/tmp/billing" },
+    ],
+    "dmdocs",
+    {
+      gateway: ["src/routes/orders.ts", "openapi/orders.yaml"],
+      billing: ["services/invoices.ts"],
+    },
+  );
+
+  expect(prompt).toContain("updating cross-repository documentation");
+  expect(prompt).toContain("gateway at /tmp/gateway");
+  expect(prompt).toContain("billing at /tmp/billing");
+  expect(prompt).toContain("src/routes/orders.ts");
+  expect(prompt).toContain("openapi/orders.yaml");
+  expect(prompt).toContain("services/invoices.ts");
+  expect(prompt).toContain("Update the existing docs to reflect these changes. Do not rewrite from scratch.");
+  expect(prompt).toContain("# Purpose");
 
   fs.rmSync(root, { recursive: true, force: true });
 });
