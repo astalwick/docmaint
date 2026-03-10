@@ -25,3 +25,7 @@ Before writing or modifying any test, read `TESTS.md`. It describes what we test
 - Don't refactor surrounding code when fixing a bug or adding a feature.
 - Don't add error handling for conditions that can't happen.
 - Prefer editing existing files over creating new ones.
+
+## New Architecture
+
+- When you're thinking about how to implement a feature, it's important to back up a step and think about what already exists. Ask yourself: can we leverage a system or systems that are already built? Is there a 'docmaint' way of doing this? It is far preferable to think of docmaint architecture as building blocks that can be composed to do things (by us or by users), as opposed to building new code for every new feature.

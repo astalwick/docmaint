@@ -5,7 +5,8 @@ import { loadConfig, createDefaultConfig, createMultiRepoConfig, configDir } fro
 import { copyBuiltinSkills, loadAllSkills, projectSkillsDir } from "../skills.js";
 import { copyBuiltinMixins } from "../mixins.js";
 import { memoryDir } from "../memory.js";
-import { buildCrossRepoPrompt, buildPrompt, detectAgentBackend, invokeAgent } from "../agent.js";
+import { buildCrossRepoPrompt, buildPrompt, detectAgentBackend } from "../agent.js";
+import { runPass, runAfterPasses } from "../pass.js";
 import { writeState } from "../state.js";
 import { getCurrentCommit } from "../git.js";
 
@@ -51,6 +52,8 @@ export function registerInitCommand(program: Command) {
           return;
         }
         skills = allSkills.filter((sk) => opts.skill!.includes(sk.frontmatter.name));
+      } else {
+        skills = allSkills.filter((sk) => !sk.frontmatter.after_only);
       }
       const repoSkills = skills.filter((skill) => skill.frontmatter.scope !== "cross_repo");
       const crossRepoSkills = skills.filter((skill) => skill.frontmatter.scope === "cross_repo");
@@ -72,6 +75,7 @@ export function registerInitCommand(program: Command) {
       }
 
       const skillsSucceeded: string[] = [];
+      let hadSkillFailures = false;
 
       for (const repo of config.repos) {
         const repoPath = path.resolve(root, repo.path);
@@ -89,16 +93,19 @@ export function registerInitCommand(program: Command) {
         for (const skill of repoSkills) {
           console.log(`Running skill: ${skill.frontmatter.name}`);
           const prompt = buildPrompt(root, skill, repoName, repoPath, repoDocsDir);
-          const result = await invokeAgent({
-            prompt,
-            workingDir,
-            agent,
-          });
+          const resolvedDocsDir = path.resolve(root, repoDocsDir);
+          const result = await runPass({ prompt, workingDir, agent, docsDir: resolvedDocsDir });
 
           if (result.exitCode !== 0) {
             console.error(`Skill ${skill.frontmatter.name} failed (exit code ${result.exitCode})`);
+            hadSkillFailures = true;
           } else {
-            skillsSucceeded.push(skill.frontmatter.name);
+            const afterOk = await runAfterPasses({ root, skill, primaryPrompt: prompt, touchedFiles: result.touchedFiles, allSkills, workingDir, agent, docsDir: resolvedDocsDir });
+            if (afterOk) {
+              skillsSucceeded.push(skill.frontmatter.name);
+            } else {
+              hadSkillFailures = true;
+            }
           }
         }
       }
@@ -117,16 +124,19 @@ export function registerInitCommand(program: Command) {
         for (const skill of crossRepoSkills) {
           console.log(`Running skill: ${skill.frontmatter.name}`);
           const prompt = buildCrossRepoPrompt(root, skill, reposInScope, docsDir);
-          const result = await invokeAgent({
-            prompt,
-            workingDir: root,
-            agent,
-          });
+          const resolvedDocsDir = path.resolve(root, docsDir);
+          const result = await runPass({ prompt, workingDir: root, agent, docsDir: resolvedDocsDir });
 
           if (result.exitCode !== 0) {
             console.error(`Skill ${skill.frontmatter.name} failed (exit code ${result.exitCode})`);
+            hadSkillFailures = true;
           } else {
-            skillsSucceeded.push(skill.frontmatter.name);
+            const afterOk = await runAfterPasses({ root, skill, primaryPrompt: prompt, touchedFiles: result.touchedFiles, allSkills, workingDir: root, agent, docsDir: resolvedDocsDir });
+            if (afterOk) {
+              skillsSucceeded.push(skill.frontmatter.name);
+            } else {
+              hadSkillFailures = true;
+            }
           }
         }
       }
@@ -138,6 +148,10 @@ export function registerInitCommand(program: Command) {
           skills_run: skillsSucceeded,
         },
       });
+
+      if (hadSkillFailures) {
+        process.exitCode = 1;
+      }
 
       console.log("\nGit note: in a real project, you will usually commit both your docs directory and `.docmaint/`.");
       console.log("This repo ignores them for docmaint development, but user repos usually should not.");

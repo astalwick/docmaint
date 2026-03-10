@@ -12,6 +12,8 @@ memory:
   - subsystems
 includes:
   - subsystem-discovery
+after:
+  - review
 ---
 
 # Purpose

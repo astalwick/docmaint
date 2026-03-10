@@ -15,7 +15,8 @@ const projectSkillsDirMock = jest.fn();
 const buildCrossRepoPromptMock = jest.fn();
 const buildPromptMock = jest.fn();
 const detectAgentBackendMock = jest.fn();
-const invokeAgentMock = jest.fn();
+const runPassMock = jest.fn();
+const runAfterPassesMock = jest.fn();
 const writeStateMock = jest.fn();
 const getCurrentCommitMock = jest.fn();
 const mockModule = (jest as typeof jest & {
@@ -47,7 +48,11 @@ mockModule("../agent.js", () => ({
   buildCrossRepoPrompt: buildCrossRepoPromptMock,
   buildPrompt: buildPromptMock,
   detectAgentBackend: detectAgentBackendMock,
-  invokeAgent: invokeAgentMock,
+}));
+
+mockModule("../pass.js", () => ({
+  runPass: runPassMock,
+  runAfterPasses: runAfterPassesMock,
 }));
 
 mockModule("../state.js", () => ({
@@ -93,7 +98,8 @@ beforeEach(() => {
   buildCrossRepoPromptMock.mockReturnValue("cross-repo-prompt");
   buildPromptMock.mockReturnValue("prompt");
   detectAgentBackendMock.mockReturnValue("codex");
-  invokeAgentMock.mockImplementation(async () => ({ exitCode: 0 }));
+  runPassMock.mockImplementation(async () => ({ exitCode: 0, touchedFiles: [] }));
+  runAfterPassesMock.mockImplementation(async () => true);
   getCurrentCommitMock.mockReturnValue("abc123");
 });
 
@@ -110,7 +116,7 @@ test("init uses --agent over config agent", async () => {
 
   await program.parseAsync(["node", "docmaint", "init", "--agent", "codex"], { from: "node" });
 
-  expect(invokeAgentMock).toHaveBeenCalledWith(
+  expect(runPassMock).toHaveBeenCalledWith(
     expect.objectContaining({ agent: "codex" }),
   );
   expect(detectAgentBackendMock).toHaveBeenCalledWith("codex");
@@ -178,7 +184,74 @@ test("init runs cross-repo skills once from the root after repo skills", async (
     ],
     "dmdocs/",
   );
-  expect(invokeAgentMock).toHaveBeenLastCalledWith(
+  expect(runPassMock).toHaveBeenLastCalledWith(
     expect.objectContaining({ prompt: "cross-repo-prompt", workingDir: root }),
+  );
+});
+
+test("init excludes after_only skills from default run but includes them with --skill", async () => {
+  loadAllSkillsMock.mockReturnValue([
+    {
+      frontmatter: { name: "arch", description: "Architecture", scope: "repo" },
+      body: "# Arch",
+    },
+    {
+      frontmatter: { name: "review", description: "Review", after_only: true, scope: "repo" },
+      body: "# Review",
+    },
+  ]);
+  buildPromptMock.mockReturnValue("prompt");
+
+  // Default run: only arch runs
+  const program1 = new Command();
+  registerInitCommand(program1);
+  await program1.parseAsync(["node", "docmaint", "init"], { from: "node" });
+  expect(buildPromptMock).toHaveBeenCalledTimes(1);
+  expect(buildPromptMock).toHaveBeenCalledWith(
+    root,
+    expect.objectContaining({ body: "# Arch" }),
+    expect.any(String),
+    expect.any(String),
+    expect.any(String),
+  );
+
+  buildPromptMock.mockClear();
+  runPassMock.mockClear();
+
+  // --skill review: review runs
+  const program2 = new Command();
+  registerInitCommand(program2);
+  await program2.parseAsync(["node", "docmaint", "init", "--skill", "review"], { from: "node" });
+  expect(buildPromptMock).toHaveBeenCalledTimes(1);
+  expect(buildPromptMock).toHaveBeenCalledWith(
+    root,
+    expect.objectContaining({ body: "# Review" }),
+    expect.any(String),
+    expect.any(String),
+    expect.any(String),
+  );
+});
+
+test("init treats skill as failed when a post-pass fails", async () => {
+  const program = new Command();
+  registerInitCommand(program);
+  loadAllSkillsMock.mockReturnValue([
+    {
+      frontmatter: { name: "arch", description: "Architecture", scope: "repo" },
+      body: "# Arch",
+    },
+  ]);
+  buildPromptMock.mockReturnValue("prompt");
+  runPassMock.mockImplementation(async () => ({ exitCode: 0, touchedFiles: ["arch.md"] }));
+  runAfterPassesMock.mockImplementation(async () => false);
+
+  await program.parseAsync(["node", "docmaint", "init"], { from: "node" });
+
+  expect(process.exitCode).toBe(1);
+  expect(writeStateMock).toHaveBeenCalledWith(
+    root,
+    expect.objectContaining({
+      last_run: expect.objectContaining({ skills_run: [] }),
+    }),
   );
 });

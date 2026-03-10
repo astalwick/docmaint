@@ -11,7 +11,8 @@ const projectSkillsDirMock = jest.fn();
 const buildCrossRepoUpdatePromptMock = jest.fn();
 const buildUpdatePromptMock = jest.fn();
 const detectAgentBackendMock = jest.fn();
-const invokeAgentMock = jest.fn();
+const runPassMock = jest.fn();
+const runAfterPassesMock = jest.fn();
 const loadStateMock = jest.fn();
 const writeStateMock = jest.fn();
 const getChangedFilesMock = jest.fn();
@@ -35,7 +36,11 @@ mockModule("../agent.js", () => ({
   buildCrossRepoUpdatePrompt: buildCrossRepoUpdatePromptMock,
   buildUpdatePrompt: buildUpdatePromptMock,
   detectAgentBackend: detectAgentBackendMock,
-  invokeAgent: invokeAgentMock,
+}));
+
+mockModule("../pass.js", () => ({
+  runPass: runPassMock,
+  runAfterPasses: runAfterPassesMock,
 }));
 
 mockModule("../state.js", () => ({
@@ -91,7 +96,8 @@ beforeEach(() => {
   buildCrossRepoUpdatePromptMock.mockReturnValue("cross-repo-prompt");
   buildUpdatePromptMock.mockReturnValue("prompt");
   detectAgentBackendMock.mockReturnValue("codex");
-  invokeAgentMock.mockImplementation(async () => ({ exitCode: 0 }));
+  runPassMock.mockImplementation(async () => ({ exitCode: 0, touchedFiles: [] }));
+  runAfterPassesMock.mockImplementation(async () => true);
   getChangedFilesMock.mockReturnValue(["src/cli.ts"]);
   getCurrentCommitMock.mockReturnValue("def456");
   resolveCommitMock.mockReturnValue("abc123-resolved");
@@ -116,7 +122,7 @@ test("update uses --agent over config agent", async () => {
 
   await program.parseAsync(["node", "docmaint", "update", "--agent", "codex"], { from: "node" });
 
-  expect(invokeAgentMock).toHaveBeenCalledWith(
+  expect(runPassMock).toHaveBeenCalledWith(
     expect.objectContaining({ agent: "codex" }),
   );
   expect(detectAgentBackendMock).toHaveBeenCalledWith("codex");
@@ -159,7 +165,7 @@ test("update fails before invoking the agent when --since is invalid", async () 
 
   await program.parseAsync(["node", "docmaint", "update", "--since", "missing"], { from: "node" });
 
-  expect(invokeAgentMock).not.toHaveBeenCalled();
+  expect(runPassMock).not.toHaveBeenCalled();
   expect(writeStateMock).not.toHaveBeenCalled();
   expect(console.error).toHaveBeenCalledWith("Repo .: baseline commit missing is not available.");
 });
@@ -172,14 +178,14 @@ test("update exits early when no skills are available", async () => {
   await program.parseAsync(["node", "docmaint", "update"], { from: "node" });
 
   expect(console.log).toHaveBeenCalledWith("No skills found. Run `docmaint init` or `docmaint refresh-skills`.");
-  expect(invokeAgentMock).not.toHaveBeenCalled();
+  expect(runPassMock).not.toHaveBeenCalled();
   expect(writeStateMock).not.toHaveBeenCalled();
 });
 
 test("update sets non-zero exit code when a skill fails", async () => {
   const program = new Command();
   registerUpdateCommand(program);
-  invokeAgentMock.mockImplementation(async () => ({ exitCode: 2 }));
+  runPassMock.mockImplementation(async () => ({ exitCode: 2, touchedFiles: [] }));
 
   await program.parseAsync(["node", "docmaint", "update"], { from: "node" });
 
@@ -275,7 +281,7 @@ test("update runs matching cross-repo skills once with grouped changed files", a
       billing: ["services/invoices.ts"],
     },
   );
-  expect(invokeAgentMock).toHaveBeenLastCalledWith(
+  expect(runPassMock).toHaveBeenLastCalledWith(
     expect.objectContaining({ prompt: "cross-repo-prompt", workingDir: root }),
   );
 });

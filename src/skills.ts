@@ -7,12 +7,14 @@ import picomatch from "picomatch";
 export type SkillFrontmatter = {
   name: string;
   description: string;
-  allowed_targets: string[];
-  output_mode: string;
+  allowed_targets?: string[];
+  output_mode?: string;
   scope?: "repo" | "cross_repo";
   file_patterns?: string[];
   memory?: string[];
   includes?: string[];
+  after?: string[];
+  after_only?: boolean;
 };
 
 export type Skill = {
@@ -58,7 +60,7 @@ export function loadSkill(skillDir: string): Skill {
   };
 }
 
-export function listSkills(skillsDir: string): { name: string; description: string }[] {
+export function listSkills(skillsDir: string): { name: string; description: string; after?: string[]; after_only?: boolean }[] {
   if (!fs.existsSync(skillsDir)) return [];
 
   return fs
@@ -66,7 +68,12 @@ export function listSkills(skillsDir: string): { name: string; description: stri
     .filter((name) => fs.existsSync(path.join(skillsDir, name, "SKILL.md")))
     .map((name) => {
       const skill = loadSkill(path.join(skillsDir, name));
-      return { name: skill.frontmatter.name, description: skill.frontmatter.description };
+      return {
+        name: skill.frontmatter.name,
+        description: skill.frontmatter.description,
+        after: skill.frontmatter.after,
+        after_only: skill.frontmatter.after_only,
+      };
     });
 }
 

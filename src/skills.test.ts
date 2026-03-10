@@ -95,6 +95,46 @@ test("loadSkill handles CRLF line endings and empty body", () => {
   fs.rmSync(tmp, { recursive: true });
 });
 
+test("loadSkill works with only name and description", () => {
+  const tmp = makeTmpDir();
+  writeSkill(tmp, "minimal", "name: minimal\ndescription: A minimal skill.", "Do the thing.");
+
+  const skill = loadSkill(path.join(tmp, "minimal"));
+  expect(skill.frontmatter.name).toBe("minimal");
+  expect(skill.frontmatter.description).toBe("A minimal skill.");
+  expect(skill.frontmatter.allowed_targets).toBeUndefined();
+  expect(skill.frontmatter.output_mode).toBeUndefined();
+  expect(skill.frontmatter.scope).toBe("repo");
+  expect(skill.body).toBe("Do the thing.");
+
+  fs.rmSync(tmp, { recursive: true });
+});
+
+test("loadSkill parses after and after_only fields", () => {
+  const tmp = makeTmpDir();
+  writeSkill(
+    tmp,
+    "with-after",
+    "name: with-after\ndescription: Has after.\nafter:\n  - review\n  - cross-link",
+    "body",
+  );
+  writeSkill(
+    tmp,
+    "after-only",
+    "name: after-only\ndescription: After only.\nafter_only: true",
+    "body",
+  );
+
+  const withAfter = loadSkill(path.join(tmp, "with-after"));
+  expect(withAfter.frontmatter.after).toEqual(["review", "cross-link"]);
+  expect(withAfter.frontmatter.after_only).toBeUndefined();
+
+  const afterOnly = loadSkill(path.join(tmp, "after-only"));
+  expect(afterOnly.frontmatter.after_only).toBe(true);
+
+  fs.rmSync(tmp, { recursive: true });
+});
+
 test("loadSkill throws on missing frontmatter fields", () => {
   const tmp = makeTmpDir();
   writeSkill(tmp, "bad-skill", "name: bad-skill", "body");

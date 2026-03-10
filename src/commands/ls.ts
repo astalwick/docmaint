@@ -19,7 +19,10 @@ export function registerLsCommand(program: Command) {
       if (skills.length > 0) {
         console.log("Skills:");
         for (const skill of skills) {
-          console.log(`${skill.name.padEnd(24)} ${skill.description}`);
+          let suffix = "";
+          if (skill.after_only) suffix = " [after-only]";
+          else if (skill.after) suffix = ` (after: ${skill.after.join(", ")})`;
+          console.log(`${skill.name.padEnd(24)} ${skill.description}${suffix}`);
         }
       }
 

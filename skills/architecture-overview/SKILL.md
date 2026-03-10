@@ -12,6 +12,8 @@ file_patterns:
   - "*.graphql"
 includes:
   - subsystem-discovery
+after:
+  - review
 ---
 
 # Purpose

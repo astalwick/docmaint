@@ -128,7 +128,7 @@ export function registerDiffCommand(program: Command) {
             console.log(`    - ${entry.skill.frontmatter.name}`);
             console.log(`      files: ${entry.matchedFiles.join(", ")}`);
             console.log(`      file_patterns: ${entry.matchedPatterns.join(", ")}`);
-            console.log(`      targets: ${entry.skill.frontmatter.allowed_targets.join(", ")}`);
+            console.log(`      targets: ${(entry.skill.frontmatter.allowed_targets ?? []).join(", ")}`);
           }
           if (onDemandSkills.length > 0) {
             console.log(
@@ -168,7 +168,7 @@ export function registerDiffCommand(program: Command) {
               console.log(`    - ${entry.skill.frontmatter.name}`);
               console.log(`      files: ${entry.matchedFiles.join(", ")}`);
               console.log(`      file_patterns: ${entry.matchedPatterns.join(", ")}`);
-              console.log(`      targets: ${entry.skill.frontmatter.allowed_targets.join(", ")}`);
+              console.log(`      targets: ${(entry.skill.frontmatter.allowed_targets ?? []).join(", ")}`);
             }
           }
           if (onDemandCrossRepo.length > 0) {

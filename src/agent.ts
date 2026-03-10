@@ -16,7 +16,7 @@ export type InvokeOpts = {
   agent: string;
 };
 
-function buildSkillInstructions(root: string, skill: Skill): string {
+export function buildSkillInstructions(root: string, skill: Skill): string {
   const mixinNames = Array.from(new Set(skill.frontmatter.includes ?? []));
   const mixins = mixinNames.map((name) => loadMixin(path.join(projectMixinsDir(root), name)));
   const memoryNames = Array.from(
@@ -59,6 +59,22 @@ function buildSkillInstructions(root: string, skill: Skill): string {
   return sections.join("\n\n");
 }
 
+const TEMPLATE_VARS = [
+  "{previous_skill_name}",
+  "{previous_skill_description}",
+  "{previous_skill_prompt}",
+  "{touched_files}",
+  "{docs_dir}",
+];
+
+export function cleanTemplateVars(text: string): string {
+  let result = text;
+  for (const v of TEMPLATE_VARS) {
+    result = result.replaceAll(v, "n/a");
+  }
+  return result;
+}
+
 export function buildPrompt(
   root: string,
   skill: Skill,
@@ -69,7 +85,7 @@ export function buildPrompt(
   return [
     `You are documenting the repository "${repoName}" at ${repoPath}. Write documentation files under ${docsDir}.`,
     "",
-    buildSkillInstructions(root, skill),
+    cleanTemplateVars(buildSkillInstructions(root, skill)),
     "",
     `Create an index.md in ${docsDir} that links to all other docs you create.`,
     `All files must be written under ${docsDir}.`,
@@ -92,7 +108,7 @@ export function buildUpdatePrompt(
     "",
     "Update the existing docs to reflect these changes. Do not rewrite docs from scratch — patch what needs updating.",
     "",
-    buildSkillInstructions(root, skill),
+    cleanTemplateVars(buildSkillInstructions(root, skill)),
     "",
     `All files must be written under ${docsDir}.`,
   ].join("\n");
@@ -110,7 +126,7 @@ export function buildCrossRepoPrompt(
     "Repositories in scope:",
     ...repos.map((repo) => `  - ${repo.name} at ${repo.path}`),
     "",
-    buildSkillInstructions(root, skill),
+    cleanTemplateVars(buildSkillInstructions(root, skill)),
     "",
     `All files must be written under ${docsDir}.`,
   ].join("\n");
@@ -139,7 +155,7 @@ export function buildCrossRepoUpdatePrompt(
     "",
     "Update the existing docs to reflect these changes. Do not rewrite from scratch.",
     "",
-    buildSkillInstructions(root, skill),
+    cleanTemplateVars(buildSkillInstructions(root, skill)),
     "",
     `All files must be written under ${docsDir}.`,
   ].join("\n");

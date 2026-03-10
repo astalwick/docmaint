@@ -1,0 +1,27 @@
+---
+name: review
+description: Review and refine generated documentation for accuracy and clarity.
+after_only: true
+---
+
+The previous skill ("{previous_skill_name}") was given these instructions:
+
+{previous_skill_prompt}
+
+The following documentation files were created or modified under {docs_dir}:
+
+{touched_files}
+
+# Your task
+
+Review whether the generated documentation achieves what was asked for.
+
+For each file listed above:
+- Accuracy: do claims match the actual source code? Read source files to verify.
+- Completeness: are important aspects missing given what the code actually does?
+- Clarity: would a new team member understand this on first read?
+- Consistency: does this align with other docs in the same directory?
+
+Make direct improvements. Do not add review markers, TODO comments, or meta-commentary.
+
+If the docs are already good, do not make changes for the sake of changing.

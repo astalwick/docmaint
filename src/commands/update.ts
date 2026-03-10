@@ -3,7 +3,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { loadConfig } from "../config.js";
 import { loadAllSkills, matchSkills, projectSkillsDir } from "../skills.js";
-import { buildCrossRepoUpdatePrompt, buildUpdatePrompt, detectAgentBackend, invokeAgent } from "../agent.js";
+import { buildCrossRepoUpdatePrompt, buildUpdatePrompt, detectAgentBackend } from "../agent.js";
+import { runPass, runAfterPasses } from "../pass.js";
 import { loadState, writeState } from "../state.js";
 import { getChangedFiles, getCurrentCommit, resolveCommit } from "../git.js";
 
@@ -54,6 +55,8 @@ export function registerUpdateCommand(program: Command) {
           return;
         }
         selectedSkills = allSkills.filter((skill) => opts.skill!.includes(skill.frontmatter.name));
+      } else {
+        selectedSkills = allSkills.filter((skill) => !skill.frontmatter.after_only);
       }
       const repoSkills = selectedSkills.filter((skill) => skill.frontmatter.scope !== "cross_repo");
       const crossRepoSkills = selectedSkills.filter((skill) => skill.frontmatter.scope === "cross_repo");
@@ -140,17 +143,19 @@ export function registerUpdateCommand(program: Command) {
               repoDocsDir,
               changedFiles,
             );
-            const result = await invokeAgent({
-              prompt,
-              workingDir,
-              agent,
-            });
+            const resolvedDocsDir = path.resolve(root, repoDocsDir);
+            const result = await runPass({ prompt, workingDir, agent, docsDir: resolvedDocsDir });
 
             if (result.exitCode !== 0) {
               console.error(`Skill ${skill.frontmatter.name} failed (exit code ${result.exitCode})`);
               hadSkillFailures = true;
             } else {
-              skillsSucceeded.push(skill.frontmatter.name);
+              const afterOk = await runAfterPasses({ root, skill, primaryPrompt: prompt, touchedFiles: result.touchedFiles, allSkills, workingDir, agent, docsDir: resolvedDocsDir });
+              if (afterOk) {
+                skillsSucceeded.push(skill.frontmatter.name);
+              } else {
+                hadSkillFailures = true;
+              }
             }
           }
         } catch {
@@ -171,17 +176,19 @@ export function registerUpdateCommand(program: Command) {
         for (const skill of matchedCrossRepoSkills) {
           console.log(`Running skill: ${skill.frontmatter.name}`);
           const prompt = buildCrossRepoUpdatePrompt(root, skill, reposInScope, docsDir, changedFilesByRepo);
-          const result = await invokeAgent({
-            prompt,
-            workingDir: root,
-            agent,
-          });
+          const resolvedDocsDir = path.resolve(root, docsDir);
+          const result = await runPass({ prompt, workingDir: root, agent, docsDir: resolvedDocsDir });
 
           if (result.exitCode !== 0) {
             console.error(`Skill ${skill.frontmatter.name} failed (exit code ${result.exitCode})`);
             hadSkillFailures = true;
           } else {
-            skillsSucceeded.push(skill.frontmatter.name);
+            const afterOk = await runAfterPasses({ root, skill, primaryPrompt: prompt, touchedFiles: result.touchedFiles, allSkills, workingDir: root, agent, docsDir: resolvedDocsDir });
+            if (afterOk) {
+              skillsSucceeded.push(skill.frontmatter.name);
+            } else {
+              hadSkillFailures = true;
+            }
           }
         }
       }
