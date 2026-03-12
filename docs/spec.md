@@ -317,6 +317,19 @@ The body is structured markdown that the agent receives as its instructions. It 
 
 These sections are guidance for the agent, not machine-parsed. The agent reads them as instructions.
 
+Skill bodies can also reference prompt variables. `docmaint` replaces documented variables in the skill body and included mixin bodies before invoking the agent. Unknown variables are left unchanged so broken templates are obvious.
+
+Supported variables:
+
+- Always available: `{docs_dir}`
+- Repo-scoped: `{repo_name}`, `{repo_path}`
+- Repo update: `{changed_files}`
+- Cross-repo init: `{repos_in_scope}`
+- Cross-repo update: `{changed_files_by_repo}`
+- After-pass: `{previous_skill_name}`, `{previous_skill_description}`, `{previous_skill_prompt}`, `{touched_files}`
+
+Values are always plain strings. List-shaped values are preformatted by `docmaint` as readable bullet lists before substitution.
+
 ### Built-in skills
 
 `docmaint` ships with a default set of skills that cover the most common documentation needs:
@@ -457,13 +470,11 @@ claude -p "<assembled prompt>" --allowedTools Read Edit Write \
 
 The assembled prompt includes:
 
-1. **Role and context.** "You are updating documentation for repository X. Here is what changed since the last documentation run."
+1. **Docs constraint.** A small fixed wrapper that tells the agent which docs directory it must write under.
 2. **Memory contents.** Any memory files requested by the skill or its mixins.
-3. **The skill body.** The full SKILL.md body (everything below frontmatter).
-4. **Mixin bodies.** Any included mixin instructions, appended as secondary behavior.
-5. **Changed files.** The list of files that changed (and optionally the diff).
-6. **Existing doc.** The current contents of the target doc file (if it exists).
-7. **Source context.** Relevant source files the agent should read. For large repos, this is scoped by the skill's `file_patterns` and the changed file list rather than dumping the whole repo.
+3. **The skill body.** The full `SKILL.md` body, with prompt variables like `{repo_name}` or `{changed_files}` resolved when available.
+4. **Mixin bodies.** Any included mixin instructions, appended as secondary behavior and rendered through the same variable substitution path.
+5. **Existing doc and source context.** The agent still reads the current docs and relevant source files from the working tree while it does the task.
 
 ### What the agent does
 

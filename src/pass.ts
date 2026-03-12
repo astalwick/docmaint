@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { buildSkillInstructions, invokeAgent } from "./agent.js";
+import { invokeAgent, renderPrompt } from "./agent.js";
 import type { Skill } from "./skills.js";
 
 export function snapshotDocsDir(dir: string): Map<string, string> {
@@ -60,26 +60,13 @@ export type PostPassContext = {
 };
 
 export function buildPostPassPrompt(root: string, afterSkill: Skill, context: PostPassContext): string {
-  const body = buildSkillInstructions(root, afterSkill);
-
-  const vars: Record<string, string> = {
-    "{previous_skill_name}": context.previousSkillName,
-    "{previous_skill_description}": context.previousSkillDescription,
-    "{previous_skill_prompt}": context.previousSkillPrompt,
-    "{touched_files}": context.touchedFiles.join("\n"),
-    "{docs_dir}": context.docsDir,
-  };
-
-  let resolved = body;
-  for (const [key, value] of Object.entries(vars)) {
-    resolved = resolved.replaceAll(key, value);
-  }
-
-  return [
-    `Documentation lives under ${context.docsDir}. All files must be written under ${context.docsDir}.`,
-    "",
-    resolved,
-  ].join("\n");
+  return renderPrompt(root, afterSkill, {
+    docs_dir: context.docsDir,
+    previous_skill_name: context.previousSkillName,
+    previous_skill_description: context.previousSkillDescription,
+    previous_skill_prompt: context.previousSkillPrompt,
+    touched_files: context.touchedFiles.map((file) => `- ${file}`).join("\n"),
+  });
 }
 
 export async function runAfterPasses(opts: {
@@ -91,6 +78,7 @@ export async function runAfterPasses(opts: {
   workingDir: string;
   agent: string;
   docsDir: string;
+  resolvedDocsDir: string;
 }): Promise<boolean> {
   if (!opts.skill.frontmatter.after || opts.touchedFiles.length === 0) return true;
 
@@ -109,7 +97,7 @@ export async function runAfterPasses(opts: {
       touchedFiles: opts.touchedFiles,
       docsDir: opts.docsDir,
     });
-    const result = await runPass({ prompt: postPrompt, workingDir: opts.workingDir, agent: opts.agent, docsDir: opts.docsDir });
+    const result = await runPass({ prompt: postPrompt, workingDir: opts.workingDir, agent: opts.agent, docsDir: opts.resolvedDocsDir });
     if (result.exitCode !== 0) {
       console.error(`Post-pass ${afterName} failed`);
       allOk = false;

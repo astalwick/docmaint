@@ -20,6 +20,16 @@ after:
 
 Write focused deep-dive docs for the repository's subsystems so a developer can quickly understand what each major part owns, where it lives, and how it works.
 
+Run context:
+
+- Repository: `{repo_name}`
+- Repo path: `{repo_path}`
+- Docs directory: `{docs_dir}`
+
+Changed files for this run, if any:
+
+{changed_files}
+
 After reading these docs, a developer should understand:
 
 - Which subsystems exist in this repo

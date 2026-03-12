@@ -145,12 +145,22 @@ When `docmaint` runs a skill, it assembles one prompt from several pieces.
 
 In practice, the prompt can include:
 
-1. repo and role context
+1. a small fixed wrapper that says which docs directory the agent must write under
 2. memory requested by the skill
 3. memory requested by included mixins
-4. the skill body
-5. the included mixin bodies as additional behavior
-6. changed files and existing docs during `update`
+4. the skill body, with documented variables resolved
+5. the included mixin bodies as additional behavior, with the same variable resolution
+
+Documented variables are the public prompt contract for skills:
+
+- always available: `{docs_dir}`
+- repo-scoped: `{repo_name}`, `{repo_path}`
+- repo update: `{changed_files}`
+- cross-repo init: `{repos_in_scope}`
+- cross-repo update: `{changed_files_by_repo}`
+- after-pass: `{previous_skill_name}`, `{previous_skill_description}`, `{previous_skill_prompt}`, `{touched_files}`
+
+`docmaint` formats list-shaped values into readable bullets before substitution. If a documented variable is unavailable for a given run, it renders as `n/a`. Unknown variables are left alone so mistakes are visible in the prompt.
 
 So the mental model is:
 

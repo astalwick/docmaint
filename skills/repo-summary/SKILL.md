@@ -12,6 +12,16 @@ file_patterns:
 
 Produce a concise overview document that answers the essential questions a new developer has when they first encounter a repository:
 
+Run context:
+
+- Repository: `{repo_name}`
+- Repo path: `{repo_path}`
+- Docs directory: `{docs_dir}`
+
+Changed files for this run, if any:
+
+{changed_files}
+
 - What is this project and why does it exist?
 - What does it do at a high level?
 - What language/framework/stack does it use?

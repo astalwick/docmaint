@@ -6,6 +6,10 @@ after_only: true
 
 The previous skill ("{previous_skill_name}") was given these instructions:
 
+Previous skill description:
+
+{previous_skill_description}
+
 {previous_skill_prompt}
 
 The following documentation files were created or modified under {docs_dir}:

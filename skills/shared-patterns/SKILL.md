@@ -13,6 +13,16 @@ file_patterns:
 
 Document the recurring patterns, conventions, and idioms used across the codebase. These are the unwritten rules that a new contributor needs to learn to write code that fits in.
 
+Run context:
+
+- Repository: `{repo_name}`
+- Repo path: `{repo_path}`
+- Docs directory: `{docs_dir}`
+
+Changed files for this run, if any:
+
+{changed_files}
+
 After reading these docs, a developer should understand:
 
 - What conventions does this codebase follow?

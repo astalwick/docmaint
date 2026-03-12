@@ -150,7 +150,17 @@ export function registerUpdateCommand(program: Command) {
               console.error(`Skill ${skill.frontmatter.name} failed (exit code ${result.exitCode})`);
               hadSkillFailures = true;
             } else {
-              const afterOk = await runAfterPasses({ root, skill, primaryPrompt: prompt, touchedFiles: result.touchedFiles, allSkills, workingDir, agent, docsDir: resolvedDocsDir });
+              const afterOk = await runAfterPasses({
+                root,
+                skill,
+                primaryPrompt: prompt,
+                touchedFiles: result.touchedFiles,
+                allSkills,
+                workingDir,
+                agent,
+                docsDir: repoDocsDir,
+                resolvedDocsDir,
+              });
               if (afterOk) {
                 skillsSucceeded.push(skill.frontmatter.name);
               } else {
@@ -183,7 +193,17 @@ export function registerUpdateCommand(program: Command) {
             console.error(`Skill ${skill.frontmatter.name} failed (exit code ${result.exitCode})`);
             hadSkillFailures = true;
           } else {
-            const afterOk = await runAfterPasses({ root, skill, primaryPrompt: prompt, touchedFiles: result.touchedFiles, allSkills, workingDir: root, agent, docsDir: resolvedDocsDir });
+            const afterOk = await runAfterPasses({
+              root,
+              skill,
+              primaryPrompt: prompt,
+              touchedFiles: result.touchedFiles,
+              allSkills,
+              workingDir: root,
+              agent,
+              docsDir,
+              resolvedDocsDir,
+            });
             if (afterOk) {
               skillsSucceeded.push(skill.frontmatter.name);
             } else {

@@ -70,25 +70,37 @@ Responsibilities:
 - load skill memory and included mixin memory exactly like today
 - load the skill body plus included mixin bodies exactly like today
 - resolve `{variable_name}` placeholders with simple string replacement
+- replace documented variables when values are available
+- render documented-but-unavailable variables as `n/a`
 - leave unknown variables unchanged so broken skills are obvious
 
 Define an initial variable contract. Keep it small and concrete:
 
-- `{repo_name}`
-- `{repo_path}`
-- `{docs_dir}`
-- `{changed_files}`
-- `{repos_in_scope}`
-- `{previous_skill_name}`
-- `{previous_skill_description}`
-- `{previous_skill_prompt}`
-- `{touched_files}`
+- always available:
+  - `{docs_dir}`
+- repo-scoped:
+  - `{repo_name}`
+  - `{repo_path}`
+- repo update:
+  - `{changed_files}`
+- cross-repo init:
+  - `{repos_in_scope}`
+- cross-repo update:
+  - `{changed_files_by_repo}`
+- after-pass:
+  - `{previous_skill_name}`
+  - `{previous_skill_description}`
+  - `{previous_skill_prompt}`
+  - `{touched_files}`
 
 Rules:
 
 - values are preformatted strings, not structured objects
-- list variables like `changed_files`, `repos_in_scope`, and `touched_files` are rendered by app code into readable bullet lists or newline-separated text before substitution
-- variables may be blank in contexts where they do not apply
+- `{docs_dir}` is always the repo-relative docs output path, never an absolute filesystem path
+- list variables like `changed_files`, `repos_in_scope`, and `touched_files` are rendered by app code into readable bullet lists before substitution
+- `{changed_files_by_repo}` is rendered by app code as grouped bullets by repo
+- variable substitution applies only to the skill body and included mixin bodies, not to memory file contents
+- `{repos_in_scope}` is a repo list; `{changed_files_by_repo}` is the grouped repo-plus-files block for cross-repo update and should not be collapsed into one flat variable
 
 ### Why this phase first
 
@@ -98,8 +110,10 @@ Once variables are in skills, they are public surface. The important decision is
 
 - renderer substitutes known variables
 - renderer leaves unknown variables intact
+- documented-but-unavailable variables render as `n/a`
 - memory and mixin inclusion still work when the skill body contains variables
 - variable resolution happens for mixin bodies too, not only the main skill body
+- cross-repo update preserves grouped repo/file context via `{changed_files_by_repo}`
 
 ---
 
@@ -110,32 +124,21 @@ Once `renderPrompt()` exists, the mode-specific logic should become data assembl
 Files likely involved:
 
 - [src/agent.ts](/Users/arlen/dev/docmaint/src/agent.ts)
+- [src/pass.ts](/Users/arlen/dev/docmaint/src/pass.ts)
 - [src/commands/init.ts](/Users/arlen/dev/docmaint/src/commands/init.ts)
 - [src/commands/update.ts](/Users/arlen/dev/docmaint/src/commands/update.ts)
 
 ### What to build
 
-Remove the role of these functions as prompt authors:
+Keep the current builder surface:
 
 - `buildPrompt`
 - `buildUpdatePrompt`
 - `buildCrossRepoPrompt`
 - `buildCrossRepoUpdatePrompt`
-- `buildPostPassPrompt` if multi-pass introduced it
+- `buildPostPassPrompt`
 
-Replace them with small context builders that return variables for `renderPrompt()`.
-
-For example:
-
-```ts
-buildRepoPassVariables(...)
-buildRepoUpdateVariables(...)
-buildCrossRepoPassVariables(...)
-buildCrossRepoUpdateVariables(...)
-buildAfterPassVariables(...)
-```
-
-Each one does only this:
+Make each builder a thin wrapper around `renderPrompt()`. Each wrapper does only this:
 
 - gather the correct values for that mode
 - format the list-shaped values once
@@ -143,7 +146,7 @@ Each one does only this:
 
 The important distinction is:
 
-- builders assemble data
+- builders assemble mode-specific data
 - renderer assembles the final prompt
 - skills own wording
 
@@ -155,10 +158,11 @@ Do not keep mode-specific English prose in app code after this phase.
 
 ### Tests
 
-- repo pass variables populate as expected
-- update pass includes formatted changed files
-- cross-repo pass includes formatted repo list
-- after pass includes previous skill context and touched files
+- repo pass renders `{repo_name}`, `{repo_path}`, and `{docs_dir}` as expected
+- update pass includes formatted `{changed_files}`
+- cross-repo pass includes formatted `{repos_in_scope}`
+- cross-repo update includes grouped `{changed_files_by_repo}`
+- after pass includes previous skill context and `{touched_files}`
 - commands still invoke the agent with the same effective context, just rendered through the new path
 
 ---
@@ -181,7 +185,8 @@ Examples:
 - repo-oriented skills can reference `{repo_name}`, `{repo_path}`, and `{docs_dir}`
 - update-oriented guidance can reference `{changed_files}`
 - after-skills like `review` can reference `{previous_skill_name}`, `{previous_skill_prompt}`, and `{touched_files}`
-- cross-repo skills can reference `{repos_in_scope}`
+- cross-repo init skills can reference `{repos_in_scope}`
+- cross-repo update skills can reference `{changed_files_by_repo}`
 
 The result should be that reading a `SKILL.md` tells you what the agent will see, without needing to inspect a mode-specific prompt builder in code.
 
@@ -197,7 +202,8 @@ The result should be that reading a `SKILL.md` tells you what the agent will see
   - a normal repo skill
   - an update-relevant skill using `{changed_files}`
   - an after-skill using previous-pass context
-  - a cross-repo skill using `{repos_in_scope}`
+  - a cross-repo init skill using `{repos_in_scope}`
+  - a cross-repo update skill using `{changed_files_by_repo}`
 
 ---
 
@@ -218,8 +224,10 @@ Add a clear section describing:
 
 - the prompt variable contract
 - which variables are always available vs mode-specific
+- that documented-but-unavailable variables render as `n/a`
 - that unknown variables remain literal
 - that prompt structure now lives mainly in skills
+- that substitution applies to skill and mixin bodies, not memory contents
 
 Update examples so they show skills using variables directly.
 

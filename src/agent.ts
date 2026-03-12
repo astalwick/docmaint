@@ -9,6 +9,7 @@ const require = createRequire(import.meta.url);
 const JsonlParser = require("stream-json/jsonl/Parser.js");
 
 type AgentBackendName = "claude" | "codex";
+export type PromptVariables = Record<string, string>;
 
 export type InvokeOpts = {
   prompt: string;
@@ -16,7 +17,54 @@ export type InvokeOpts = {
   agent: string;
 };
 
-export function buildSkillInstructions(root: string, skill: Skill): string {
+const DOCUMENTED_TEMPLATE_VARIABLES = new Set([
+  "docs_dir",
+  "repo_name",
+  "repo_path",
+  "changed_files",
+  "repos_in_scope",
+  "changed_files_by_repo",
+  "previous_skill_name",
+  "previous_skill_description",
+  "previous_skill_prompt",
+  "touched_files",
+]);
+
+function resolveTemplateVariables(text: string, variables: PromptVariables): string {
+  return text.replaceAll(/\{([a-z_]+)\}/g, (match, name: string) => {
+    if (!DOCUMENTED_TEMPLATE_VARIABLES.has(name)) return match;
+    return variables[name] ?? "n/a";
+  });
+}
+
+function formatBulletList(items: string[]): string {
+  if (items.length === 0) return "n/a";
+  return items.map((item) => `- ${item}`).join("\n");
+}
+
+function formatRepos(repos: Array<{ name: string; path: string }>): string {
+  if (repos.length === 0) return "n/a";
+  return repos.map((repo) => `- ${repo.name} at ${repo.path}`).join("\n");
+}
+
+function formatChangedFilesByRepo(
+  repos: Array<{ name: string; path: string }>,
+  changedFilesByRepo: Record<string, string[]>,
+): string {
+  const sections = repos.flatMap((repo) => {
+    const changedFiles = changedFilesByRepo[repo.name] ?? [];
+    if (changedFiles.length === 0) return [];
+    return [
+      `- ${repo.name} at ${repo.path}`,
+      ...changedFiles.map((file) => `  - ${file}`),
+    ];
+  });
+
+  if (sections.length === 0) return "n/a";
+  return sections.join("\n");
+}
+
+export function buildSkillInstructions(root: string, skill: Skill, variables: PromptVariables = {}): string {
   const mixinNames = Array.from(new Set(skill.frontmatter.includes ?? []));
   const mixins = mixinNames.map((name) => loadMixin(path.join(projectMixinsDir(root), name)));
   const memoryNames = Array.from(
@@ -47,32 +95,25 @@ export function buildSkillInstructions(root: string, skill: Skill): string {
     ].join("\n"));
   }
 
-  sections.push(skill.body);
+  sections.push(resolveTemplateVariables(skill.body, variables));
 
   for (const mixin of mixins) {
     sections.push([
       `## Additional behavior: ${mixin.frontmatter.name}`,
-      mixin.body,
+      resolveTemplateVariables(mixin.body, variables),
     ].join("\n\n"));
   }
 
   return sections.join("\n\n");
 }
 
-const TEMPLATE_VARS = [
-  "{previous_skill_name}",
-  "{previous_skill_description}",
-  "{previous_skill_prompt}",
-  "{touched_files}",
-  "{docs_dir}",
-];
-
-export function cleanTemplateVars(text: string): string {
-  let result = text;
-  for (const v of TEMPLATE_VARS) {
-    result = result.replaceAll(v, "n/a");
-  }
-  return result;
+export function renderPrompt(root: string, skill: Skill, variables: PromptVariables): string {
+  const docsDir = variables.docs_dir ?? "n/a";
+  return [
+    `Documentation lives under ${docsDir}. All files must be written under ${docsDir}.`,
+    "",
+    buildSkillInstructions(root, skill, variables),
+  ].join("\n");
 }
 
 export function buildPrompt(
@@ -82,14 +123,11 @@ export function buildPrompt(
   repoPath: string,
   docsDir: string,
 ): string {
-  return [
-    `You are documenting the repository "${repoName}" at ${repoPath}. Write documentation files under ${docsDir}.`,
-    "",
-    cleanTemplateVars(buildSkillInstructions(root, skill)),
-    "",
-    `Create an index.md in ${docsDir} that links to all other docs you create.`,
-    `All files must be written under ${docsDir}.`,
-  ].join("\n");
+  return renderPrompt(root, skill, {
+    docs_dir: docsDir,
+    repo_name: repoName,
+    repo_path: repoPath,
+  });
 }
 
 export function buildUpdatePrompt(
@@ -100,18 +138,12 @@ export function buildUpdatePrompt(
   docsDir: string,
   changedFiles: string[],
 ): string {
-  return [
-    `You are updating documentation for the repository "${repoName}" at ${repoPath}. Documentation lives under ${docsDir}.`,
-    "",
-    "The following files have changed since the last documentation run:",
-    ...changedFiles.map((f) => `  - ${f}`),
-    "",
-    "Update the existing docs to reflect these changes. Do not rewrite docs from scratch — patch what needs updating.",
-    "",
-    cleanTemplateVars(buildSkillInstructions(root, skill)),
-    "",
-    `All files must be written under ${docsDir}.`,
-  ].join("\n");
+  return renderPrompt(root, skill, {
+    docs_dir: docsDir,
+    repo_name: repoName,
+    repo_path: repoPath,
+    changed_files: formatBulletList(changedFiles),
+  });
 }
 
 export function buildCrossRepoPrompt(
@@ -120,16 +152,10 @@ export function buildCrossRepoPrompt(
   repos: Array<{ name: string; path: string }>,
   docsDir: string,
 ): string {
-  return [
-    `You are documenting interactions across multiple repositories. Write documentation under ${docsDir}.`,
-    "",
-    "Repositories in scope:",
-    ...repos.map((repo) => `  - ${repo.name} at ${repo.path}`),
-    "",
-    cleanTemplateVars(buildSkillInstructions(root, skill)),
-    "",
-    `All files must be written under ${docsDir}.`,
-  ].join("\n");
+  return renderPrompt(root, skill, {
+    docs_dir: docsDir,
+    repos_in_scope: formatRepos(repos),
+  });
 }
 
 export function buildCrossRepoUpdatePrompt(
@@ -139,26 +165,11 @@ export function buildCrossRepoUpdatePrompt(
   docsDir: string,
   changedFilesByRepo: Record<string, string[]>,
 ): string {
-  return [
-    `You are updating cross-repository documentation. Documentation lives under ${docsDir}.`,
-    "",
-    "Repositories in scope:",
-    ...repos.flatMap((repo) => {
-      const changedFiles = changedFilesByRepo[repo.name] ?? [];
-      if (changedFiles.length === 0) return [];
-      return [
-        `  - ${repo.name} at ${repo.path}`,
-        "    Changed files:",
-        ...changedFiles.map((file) => `      - ${file}`),
-      ];
-    }),
-    "",
-    "Update the existing docs to reflect these changes. Do not rewrite from scratch.",
-    "",
-    cleanTemplateVars(buildSkillInstructions(root, skill)),
-    "",
-    `All files must be written under ${docsDir}.`,
-  ].join("\n");
+  return renderPrompt(root, skill, {
+    docs_dir: docsDir,
+    repos_in_scope: formatRepos(repos),
+    changed_files_by_repo: formatChangedFilesByRepo(repos, changedFilesByRepo),
+  });
 }
 
 export function detectAgentBackend(agent: string): AgentBackendName | null {

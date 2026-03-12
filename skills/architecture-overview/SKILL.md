@@ -20,6 +20,16 @@ after:
 
 Produce a high-level architecture document that explains how the system is structured, what the major components are, and how they interact.
 
+Run context:
+
+- Repository: `{repo_name}`
+- Repo path: `{repo_path}`
+- Docs directory: `{docs_dir}`
+
+Changed files for this run, if any:
+
+{changed_files}
+
 After reading this doc, a developer should understand:
 
 - What are the major subsystems or modules?

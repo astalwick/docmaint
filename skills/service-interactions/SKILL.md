@@ -19,6 +19,18 @@ file_patterns:
 
 Produce a single `interactions.md` document that maps how the services in these repositories communicate with each other.
 
+Run context:
+
+Repositories in scope:
+
+{repos_in_scope}
+
+Changed files by repo for this run, if any:
+
+{changed_files_by_repo}
+
+Docs directory: `{docs_dir}`
+
 # What to produce
 
 Cover:
