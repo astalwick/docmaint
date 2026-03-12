@@ -56,11 +56,11 @@ Focus on design intent, not restating code in English. A reader can see what a f
 
 - Read the subsystems memory first to see what has already been discovered.
 - If the subsystems memory is empty, discover subsystems from the codebase before writing docs and write the updated memory file back to `.docmaint/memory/subsystems.yaml`.
-- On update runs, use the changed files list together with subsystem `file_patterns` from memory to decide which subsystem docs need updates.
-- Only update subsystem docs affected by the changed files. Leave unrelated subsystem docs alone.
+- Scale your depth to the codebase. If there are many subsystems, prioritize getting each one documented at a useful level over exhaustive detail in any single one. Subsequent runs will refine.
+- On update runs, use the changed files list together with subsystem `file_patterns` from memory to decide which subsystem docs need updates. Prioritize subsystems affected by the changes, but if you notice an existing subsystem doc that is clearly wrong or missing something important, fix it.
 - If you naturally notice a new subsystem while doing the work, add it to the subsystems memory before finishing.
 
 # Editing constraints
 
 - Only write files under the `subsystems/` subdirectory of the configured docs directory.
-- Preserve useful existing docs. Update what changed instead of rewriting everything.
+- Don't rewrite docs that are already correct and clear. Every change should make the doc more helpful to a developer reading it for the first time.

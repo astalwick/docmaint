@@ -15,6 +15,9 @@ export type SkillFrontmatter = {
   includes?: string[];
   after?: string[];
   after_only?: boolean;
+  agent?: string;
+  model?: string;
+  effort?: string;
 };
 
 export type Skill = {

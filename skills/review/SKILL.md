@@ -18,14 +18,14 @@ The following documentation files were created or modified under {docs_dir}:
 
 # Your task
 
-Review whether the generated documentation achieves what was asked for.
+Review whether the generated documentation helps a developer understand the codebase. That is the only goal — making the code more transparent and easier to jump into.
 
 For each file listed above:
-- Accuracy: do claims match the actual source code? Read source files to verify.
-- Completeness: are important aspects missing given what the code actually does?
-- Clarity: would a new team member understand this on first read?
+- Accuracy: do claims match the actual source code? Read source files to verify. Remove or fix anything wrong.
+- Usefulness: does every section earn its place? Remove filler, generic descriptions, or information a developer wouldn't need. If a paragraph doesn't help someone understand the code better, cut it.
+- Clarity: would a new team member understand this on first read without having to cross-reference the source?
 - Consistency: does this align with other docs in the same directory?
 
 Make direct improvements. Do not add review markers, TODO comments, or meta-commentary.
 
-If the docs are already good, do not make changes for the sake of changing.
+If the docs are already good, do not make changes for the sake of changing. Rewording, restructuring, or reformatting something that already communicates its point is not an improvement.

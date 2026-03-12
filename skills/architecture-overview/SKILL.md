@@ -57,9 +57,11 @@ Suggested sections:
 - Read the source code structure, entry points, module boundaries, and key interfaces.
 - Focus on the architecture, not implementation details. Don't document individual functions.
 - Reference actual file paths and module names.
+- Scale your depth to the codebase. On a small repo, be thorough. On a large repo, prioritize coverage of the major structure over exhaustive detail in any one area — subsequent runs will refine.
 - If the architecture is simple, keep the doc simple. Don't inflate a straightforward codebase into something it's not.
 
 # Editing constraints
 
 - Only write `architecture.md` under the configured docs directory.
-- When updating, preserve sections that are still accurate. Focus updates on areas affected by the changes.
+- When updating, prioritize areas affected by the changed files, but if you notice something in the existing doc that is clearly wrong, missing, or confusing, fix it.
+- Don't rewrite sections that are already correct and clear. Every change should make the doc more helpful to a developer reading it for the first time.

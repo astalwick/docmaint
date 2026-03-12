@@ -122,3 +122,48 @@ test("invokeAgent fails clearly for unsupported backends", async () => {
   );
   expect(spawnMock).not.toHaveBeenCalled();
 });
+
+test("invokeAgent passes model and effort to claude", async () => {
+  const child = makeChild();
+  spawnMock.mockReturnValue(child);
+
+  const resultPromise = invokeAgent({
+    agent: "claude",
+    prompt: "test prompt",
+    workingDir: "/tmp/repo",
+    model: "sonnet",
+    effort: "high",
+  });
+
+  expect(spawnMock).toHaveBeenCalledWith(
+    "claude",
+    ["-p", "test prompt", "--allowedTools", "Read,Edit,Write,Glob,Grep,Bash", "--verbose", "--output-format", "stream-json", "--model", "sonnet", "--effort", "high"],
+    { cwd: "/tmp/repo", stdio: ["ignore", "pipe", "pipe"] },
+  );
+
+  child.stdout.end();
+  child.emit("close", 0);
+  await expect(resultPromise).resolves.toEqual({ exitCode: 0 });
+});
+
+test("invokeAgent passes model to codex", async () => {
+  const child = makeChild();
+  spawnMock.mockReturnValue(child);
+
+  const resultPromise = invokeAgent({
+    agent: "codex",
+    prompt: "test prompt",
+    workingDir: "/tmp/repo",
+    model: "o3",
+  });
+
+  expect(spawnMock).toHaveBeenCalledWith(
+    "codex",
+    ["exec", "--json", "--sandbox", "workspace-write", "-m", "o3", "test prompt"],
+    { cwd: "/tmp/repo", stdio: ["ignore", "pipe", "pipe"] },
+  );
+
+  child.stdout.end();
+  child.emit("close", 0);
+  await expect(resultPromise).resolves.toEqual({ exitCode: 0 });
+});

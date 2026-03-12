@@ -56,4 +56,5 @@ Suggested sections:
 # Editing constraints
 
 - Only write `overview.md` under the configured docs directory.
-- When updating, preserve any sections that are still accurate. Update what changed, don't rewrite from scratch.
+- When updating, prioritize areas affected by the changed files, but if you notice something in the existing doc that is clearly wrong, missing, or confusing, fix it.
+- Don't rewrite sections that are already correct and clear. Every change should make the doc more helpful to a developer encountering the repo for the first time.

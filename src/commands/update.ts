@@ -13,11 +13,13 @@ export function registerUpdateCommand(program: Command) {
     .command("update")
     .description("Incrementally update docs based on what changed since the last run")
     .option("--agent <cli>", "Override which agent CLI to use for this run")
+    .option("--model <model>", "Override which model to use for this run")
+    .option("--effort <level>", "Override effort level for this run (low, medium, high, max)")
     .option("--docs-dir <path>", "Override which docs directory to use for this run")
     .option("--since <commit>", "Override the baseline commit for this run")
     .option("-s, --skill <name...>", "Run only the named skill(s)")
     .option("--repos <paths>", "Only process the named repo(s) (comma-separated)")
-    .action(async (opts: { agent?: string; docsDir?: string; since?: string; skill?: string[]; repos?: string }) => {
+    .action(async (opts: { agent?: string; model?: string; effort?: string; docsDir?: string; since?: string; skill?: string[]; repos?: string }) => {
       const root = process.cwd();
 
       const config = loadConfig(root);
@@ -73,11 +75,12 @@ export function registerUpdateCommand(program: Command) {
         }
       }
 
-      const agent = opts.agent ?? config.agent;
+      const configAgent = config.agent;
       const docsDir = opts.docsDir ?? config.docs_dir;
-      const backend = detectAgentBackend(agent);
+      const defaultAgent = opts.agent ?? configAgent;
+      const backend = detectAgentBackend(defaultAgent);
 
-      console.log(`Agent: ${agent}${backend ? ` (${backend})` : ""}`);
+      console.log(`Agent: ${defaultAgent}${backend ? ` (${backend})` : ""}`);
       console.log(`Docs dir: ${docsDir}`);
 
       const repos: Record<string, { commit: string }> = {};
@@ -137,6 +140,9 @@ export function registerUpdateCommand(program: Command) {
           }
 
           for (const skill of skills) {
+            const agent = opts.agent ?? skill.frontmatter.agent ?? configAgent;
+            const model = opts.model ?? skill.frontmatter.model;
+            const effort = opts.effort ?? skill.frontmatter.effort;
             console.log(`Running skill: ${skill.frontmatter.name}`);
             const prompt = buildUpdatePrompt(
               root,
@@ -147,7 +153,7 @@ export function registerUpdateCommand(program: Command) {
               changedFiles,
             );
             const resolvedDocsDir = path.resolve(root, repoDocsDir);
-            const result = await runPass({ prompt, workingDir, agent, docsDir: resolvedDocsDir });
+            const result = await runPass({ prompt, workingDir, agent, model, effort, docsDir: resolvedDocsDir });
 
             if (result.exitCode !== 0) {
               console.error(`Skill ${skill.frontmatter.name} failed (exit code ${result.exitCode})`);
@@ -160,7 +166,10 @@ export function registerUpdateCommand(program: Command) {
                 touchedFiles: result.touchedFiles,
                 allSkills,
                 workingDir,
-                agent,
+                configAgent,
+                cliAgent: opts.agent,
+                cliModel: opts.model,
+                cliEffort: opts.effort,
                 docsDir: repoDocsDir,
                 resolvedDocsDir,
               });
@@ -187,10 +196,13 @@ export function registerUpdateCommand(program: Command) {
         console.log(`  Skills to run: ${matchedCrossRepoSkills.map((skill) => skill.frontmatter.name).join(", ")}`);
 
         for (const skill of matchedCrossRepoSkills) {
+          const agent = opts.agent ?? skill.frontmatter.agent ?? configAgent;
+          const model = opts.model ?? skill.frontmatter.model;
+          const effort = opts.effort ?? skill.frontmatter.effort;
           console.log(`Running skill: ${skill.frontmatter.name}`);
           const prompt = buildCrossRepoUpdatePrompt(root, skill, reposInScope, docsDir, changedFilesByRepo);
           const resolvedDocsDir = path.resolve(root, docsDir);
-          const result = await runPass({ prompt, workingDir: root, agent, docsDir: resolvedDocsDir });
+          const result = await runPass({ prompt, workingDir: root, agent, model, effort, docsDir: resolvedDocsDir });
 
           if (result.exitCode !== 0) {
             console.error(`Skill ${skill.frontmatter.name} failed (exit code ${result.exitCode})`);
@@ -203,7 +215,10 @@ export function registerUpdateCommand(program: Command) {
               touchedFiles: result.touchedFiles,
               allSkills,
               workingDir: root,
-              agent,
+              configAgent,
+              cliAgent: opts.agent,
+              cliModel: opts.model,
+              cliEffort: opts.effort,
               docsDir,
               resolvedDocsDir,
             });

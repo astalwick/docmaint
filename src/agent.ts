@@ -15,6 +15,8 @@ export type InvokeOpts = {
   prompt: string;
   workingDir: string;
   agent: string;
+  model?: string;
+  effort?: string;
 };
 
 const DOCUMENTED_TEMPLATE_VARIABLES = new Set([
@@ -222,12 +224,16 @@ function summarizeCodexCommand(command: string): string {
 
 function invokeClaudeAgent(opts: InvokeOpts): Promise<{ exitCode: number }> {
   return new Promise((resolve) => {
-    const child = spawn(opts.agent, [
+    const args = [
       "-p", opts.prompt,
       "--allowedTools", "Read,Edit,Write,Glob,Grep,Bash",
       "--verbose",
       "--output-format", "stream-json",
-    ], {
+    ];
+    if (opts.model) args.push("--model", opts.model);
+    if (opts.effort) args.push("--effort", opts.effort);
+
+    const child = spawn(opts.agent, args, {
       cwd: opts.workingDir,
       stdio: ["ignore", "pipe", "pipe"],
     });
@@ -318,12 +324,15 @@ function invokeClaudeAgent(opts: InvokeOpts): Promise<{ exitCode: number }> {
 
 function invokeCodexAgent(opts: InvokeOpts): Promise<{ exitCode: number }> {
   return new Promise((resolve) => {
-    const child = spawn(opts.agent, [
+    const args = [
       "exec",
       "--json",
       "--sandbox", "workspace-write",
-      opts.prompt,
-    ], {
+    ];
+    if (opts.model) args.push("-m", opts.model);
+    args.push(opts.prompt);
+
+    const child = spawn(opts.agent, args, {
       cwd: opts.workingDir,
       stdio: ["ignore", "pipe", "pipe"],
     });

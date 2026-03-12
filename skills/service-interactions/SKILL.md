@@ -55,4 +55,5 @@ Cover:
 # Editing constraints
 
 - Only write `interactions.md` under the configured docs directory.
-- On update, patch the affected sections rather than rewriting the whole document. If a service was added or an API changed, update that section.
+- On update, prioritize sections affected by the changed files. If you notice something in the existing doc that is clearly wrong, missing, or confusing, fix it.
+- Don't rewrite sections that are already correct and clear. Every change should make the doc more helpful to a developer trying to understand how these services talk to each other.

@@ -36,6 +36,8 @@ export type RunPassOpts = {
   prompt: string;
   workingDir: string;
   agent: string;
+  model?: string;
+  effort?: string;
   docsDir: string;
 };
 
@@ -45,6 +47,8 @@ export async function runPass(opts: RunPassOpts): Promise<{ exitCode: number; to
     prompt: opts.prompt,
     workingDir: opts.workingDir,
     agent: opts.agent,
+    model: opts.model,
+    effort: opts.effort,
   });
   const after = snapshotDocsDir(opts.docsDir);
   const touchedFiles = diffSnapshots(before, after);
@@ -76,7 +80,10 @@ export async function runAfterPasses(opts: {
   touchedFiles: string[];
   allSkills: Skill[];
   workingDir: string;
-  agent: string;
+  configAgent: string;
+  cliAgent?: string;
+  cliModel?: string;
+  cliEffort?: string;
   docsDir: string;
   resolvedDocsDir: string;
 }): Promise<boolean> {
@@ -97,7 +104,10 @@ export async function runAfterPasses(opts: {
       touchedFiles: opts.touchedFiles,
       docsDir: opts.docsDir,
     });
-    const result = await runPass({ prompt: postPrompt, workingDir: opts.workingDir, agent: opts.agent, docsDir: opts.resolvedDocsDir });
+    const agent = opts.cliAgent ?? afterSkill.frontmatter.agent ?? opts.configAgent;
+    const model = opts.cliModel ?? afterSkill.frontmatter.model;
+    const effort = opts.cliEffort ?? afterSkill.frontmatter.effort;
+    const result = await runPass({ prompt: postPrompt, workingDir: opts.workingDir, agent, model, effort, docsDir: opts.resolvedDocsDir });
     if (result.exitCode !== 0) {
       console.error(`Post-pass ${afterName} failed`);
       allOk = false;

@@ -16,9 +16,11 @@ export function registerInitCommand(program: Command) {
     .description("Bootstrap documentation for a repository")
     .option("--repos <paths>", "Comma-separated repo paths")
     .option("--agent <cli>", "Override which agent CLI to use for this run")
+    .option("--model <model>", "Override which model to use for this run")
+    .option("--effort <level>", "Override effort level for this run (low, medium, high, max)")
     .option("--docs-dir <path>", "Override which docs directory to use for this run")
     .option("-s, --skill <name...>", "Run only the named skill(s)")
-    .action(async (opts: { repos?: string; agent?: string; docsDir?: string; skill?: string[] }) => {
+    .action(async (opts: { repos?: string; agent?: string; model?: string; effort?: string; docsDir?: string; skill?: string[] }) => {
       const root = process.cwd();
 
       let config = loadConfig(root);
@@ -61,11 +63,12 @@ export function registerInitCommand(program: Command) {
         ? []
         : skills.filter((skill) => skill.frontmatter.scope === "cross_repo");
 
-      const agent = opts.agent ?? config.agent;
+      const configAgent = config.agent;
       const docsDir = opts.docsDir ?? config.docs_dir;
-      const backend = detectAgentBackend(agent);
+      const defaultAgent = opts.agent ?? configAgent;
+      const backend = detectAgentBackend(defaultAgent);
 
-      console.log(`Agent: ${agent}${backend ? ` (${backend})` : ""}`);
+      console.log(`Agent: ${defaultAgent}${backend ? ` (${backend})` : ""}`);
       console.log(`Docs dir: ${docsDir}`);
       console.log(`Skills: ${skills.map((s) => s.frontmatter.name).join(", ")}`);
 
@@ -94,10 +97,13 @@ export function registerInitCommand(program: Command) {
         console.log(`\nDocumenting ${repoName} at ${repoPath} -> ${repoDocsDir}`);
 
         for (const skill of repoSkills) {
+          const agent = opts.agent ?? skill.frontmatter.agent ?? configAgent;
+          const model = opts.model ?? skill.frontmatter.model;
+          const effort = opts.effort ?? skill.frontmatter.effort;
           console.log(`Running skill: ${skill.frontmatter.name}`);
           const prompt = buildPrompt(root, skill, repoName, repoPath, repoDocsDir);
           const resolvedDocsDir = path.resolve(root, repoDocsDir);
-          const result = await runPass({ prompt, workingDir, agent, docsDir: resolvedDocsDir });
+          const result = await runPass({ prompt, workingDir, agent, model, effort, docsDir: resolvedDocsDir });
 
           if (result.exitCode !== 0) {
             console.error(`Skill ${skill.frontmatter.name} failed (exit code ${result.exitCode})`);
@@ -110,7 +116,10 @@ export function registerInitCommand(program: Command) {
               touchedFiles: result.touchedFiles,
               allSkills,
               workingDir,
-              agent,
+              configAgent,
+              cliAgent: opts.agent,
+              cliModel: opts.model,
+              cliEffort: opts.effort,
               docsDir: repoDocsDir,
               resolvedDocsDir,
             });
@@ -135,10 +144,13 @@ export function registerInitCommand(program: Command) {
         console.log(`\nDocumenting cross-repo docs -> ${docsDir}`);
 
         for (const skill of crossRepoSkills) {
+          const agent = opts.agent ?? skill.frontmatter.agent ?? configAgent;
+          const model = opts.model ?? skill.frontmatter.model;
+          const effort = opts.effort ?? skill.frontmatter.effort;
           console.log(`Running skill: ${skill.frontmatter.name}`);
           const prompt = buildCrossRepoPrompt(root, skill, reposInScope, docsDir);
           const resolvedDocsDir = path.resolve(root, docsDir);
-          const result = await runPass({ prompt, workingDir: root, agent, docsDir: resolvedDocsDir });
+          const result = await runPass({ prompt, workingDir: root, agent, model, effort, docsDir: resolvedDocsDir });
 
           if (result.exitCode !== 0) {
             console.error(`Skill ${skill.frontmatter.name} failed (exit code ${result.exitCode})`);
@@ -151,7 +163,10 @@ export function registerInitCommand(program: Command) {
               touchedFiles: result.touchedFiles,
               allSkills,
               workingDir: root,
-              agent,
+              configAgent,
+              cliAgent: opts.agent,
+              cliModel: opts.model,
+              cliEffort: opts.effort,
               docsDir,
               resolvedDocsDir,
             });
