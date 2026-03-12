@@ -56,7 +56,10 @@ export function registerInitCommand(program: Command) {
         skills = allSkills.filter((sk) => !sk.frontmatter.after_only);
       }
       const repoSkills = skills.filter((skill) => skill.frontmatter.scope !== "cross_repo");
-      const crossRepoSkills = skills.filter((skill) => skill.frontmatter.scope === "cross_repo");
+      const isSingleRepo = config.repos.length === 1 && config.repos[0].path === ".";
+      const crossRepoSkills = isSingleRepo
+        ? []
+        : skills.filter((skill) => skill.frontmatter.scope === "cross_repo");
 
       const agent = opts.agent ?? config.agent;
       const docsDir = opts.docsDir ?? config.docs_dir;

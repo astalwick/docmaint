@@ -12,6 +12,7 @@ memory:
   - subsystems
 includes:
   - subsystem-discovery
+  - docs-awareness
 after:
   - review
 ---
@@ -45,9 +46,11 @@ Each doc should stay focused on one subsystem. A good deep-dive usually covers:
 
 - **Purpose** — what the subsystem does and why it exists
 - **Key files** — the representative files and directories to read first
-- **Structure** — how the subsystem is organized internally
+- **Structure** — how the subsystem is organized internally, and *why* it's structured that way
 - **Important flows** — the main control or data flows inside it
 - **Dependencies and boundaries** — what it depends on and what depends on it
+
+Focus on design intent, not restating code in English. A reader can see what a function does from the source — explain the reasoning behind the design choices.
 
 # How to work
 

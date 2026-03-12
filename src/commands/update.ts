@@ -59,7 +59,10 @@ export function registerUpdateCommand(program: Command) {
         selectedSkills = allSkills.filter((skill) => !skill.frontmatter.after_only);
       }
       const repoSkills = selectedSkills.filter((skill) => skill.frontmatter.scope !== "cross_repo");
-      const crossRepoSkills = selectedSkills.filter((skill) => skill.frontmatter.scope === "cross_repo");
+      const isSingleRepo = config.repos.length === 1 && config.repos[0].path === ".";
+      const crossRepoSkills = isSingleRepo
+        ? []
+        : selectedSkills.filter((skill) => skill.frontmatter.scope === "cross_repo");
 
       if (opts.repos) {
         const filterPaths = opts.repos.split(",").map((p) => path.resolve(root, p.trim()));

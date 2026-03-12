@@ -13,6 +13,10 @@ file_patterns:
   - "*.proto"
   - "*.graphql"
   - "openapi/**"
+includes:
+  - docs-awareness
+after:
+  - review
 ---
 
 # Purpose

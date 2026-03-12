@@ -7,6 +7,10 @@ output_mode: patch_or_create
 file_patterns:
   - "src/**"
   - "lib/**"
+includes:
+  - docs-awareness
+after:
+  - review
 ---
 
 # Purpose
@@ -49,7 +53,7 @@ Only document patterns that actually exist in the code. Don't invent conventions
 # How to write
 
 - Read broadly across the codebase to identify recurring approaches.
-- Show concrete code examples (reference specific files and line ranges).
+- Show concrete code examples (reference specific files and function/type names).
 - Explain the *why* behind patterns when it's discernible.
 - Be honest — if the codebase is inconsistent about something, say so.
 - Skip patterns that are just standard language/framework conventions (e.g., don't document that a Go project uses `if err != nil`).

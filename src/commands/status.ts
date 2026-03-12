@@ -33,7 +33,10 @@ export function registerStatusCommand(program: Command) {
 
       const allSkills = loadAllSkills(skillsDir);
       const repoSkills = allSkills.filter((skill) => skill.frontmatter.scope !== "cross_repo");
-      const crossRepoSkills = allSkills.filter((skill) => skill.frontmatter.scope === "cross_repo");
+      const isSingleRepo = config.repos.length === 1 && config.repos[0].path === ".";
+      const crossRepoSkills = isSingleRepo
+        ? []
+        : allSkills.filter((skill) => skill.frontmatter.scope === "cross_repo");
 
       console.log(`Last run: ${state.last_run.timestamp}`);
       console.log(`Skills run: ${state.last_run.skills_run.join(", ")}`);

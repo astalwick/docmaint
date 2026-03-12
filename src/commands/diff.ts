@@ -61,7 +61,10 @@ export function registerDiffCommand(program: Command) {
       }
 
       const repoSkills = allSkills.filter((skill) => skill.frontmatter.scope !== "cross_repo");
-      const crossRepoSkills = allSkills.filter((skill) => skill.frontmatter.scope === "cross_repo");
+      const isSingleRepo = config.repos.length === 1 && config.repos[0].path === ".";
+      const crossRepoSkills = isSingleRepo
+        ? []
+        : allSkills.filter((skill) => skill.frontmatter.scope === "cross_repo");
 
       const docsDir = opts.docsDir ?? config.docs_dir;
 

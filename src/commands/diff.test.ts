@@ -222,6 +222,21 @@ test("diff --repos filters to named repos", async () => {
 test("diff shows cross-repo skills that would match", async () => {
   const program = new Command();
   registerDiffCommand(program);
+  loadConfigMock.mockReturnValue({
+    agent: "claude",
+    docs_dir: "dmdocs/",
+    repos: [{ path: "apps/gateway", name: "gateway" }, { path: "apps/billing", name: "billing" }],
+  });
+  loadStateMock.mockReturnValue({
+    last_run: {
+      timestamp: "2026-03-08T00:00:00.000Z",
+      repos: {
+        "apps/gateway": { commit: "gw-base" },
+        "apps/billing": { commit: "bill-base" },
+      },
+      skills_run: [],
+    },
+  });
   loadAllSkillsMock.mockReturnValue([
     {
       frontmatter: { name: "repo-skill", allowed_targets: ["dmdocs/overview.md"], file_patterns: ["src/**"], scope: "repo" },
