@@ -15,4 +15,5 @@ Things to implement after the initial plan is complete.
 - **No summary of output.** After all skills complete, just "Done." Should list files created, or at minimum say "Generated N docs under dmdocs/".
 - **No mention of `update` after init.** First-time users don't know `update` exists. Closing message should say "Run `docmaint update` after code changes to refresh docs."
 - **`output_mode` isn't used by init.** Every skill declares `output_mode: patch_or_create` but `init.ts` never reads it. The prompt always says "Create." Either use it or remove it from the frontmatter.
-- Ability to pass in 'model' and 'effort' by CLI flag or in the skill directly.
+
+- Some way to run docs-index after all primary skills have run.
