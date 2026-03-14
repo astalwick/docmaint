@@ -7,7 +7,10 @@ output_mode: patch_or_create
 file_patterns:
   - "src/**"
   - "lib/**"
+memory:
+  - coverage
 includes:
+  - coverage-discovery
   - docs-awareness
 after:
   - review
@@ -52,6 +55,8 @@ Only document patterns that actually exist in the code. Don't invent conventions
 
 # How to write
 
+- Read the coverage memory first and use the `patterns` entries that have already been discovered.
+- If the coverage memory has no useful `patterns` entries yet, discover patterns from the codebase before writing docs and write the updated memory file back to `.docmaint/memory/coverage.yaml`.
 - Read broadly across the codebase to identify recurring approaches. On a large codebase, prioritize the most prominent patterns over trying to catalog everything — subsequent runs will fill in more.
 - Show concrete code examples (reference specific files and function/type names).
 - Explain the *why* behind patterns when it's discernible.
@@ -62,5 +67,6 @@ Only document patterns that actually exist in the code. Don't invent conventions
 
 - Only write files under the `patterns/` subdirectory of the configured docs directory.
 - When updating, prioritize patterns affected by the changed files. If you notice an existing pattern doc that is clearly wrong or missing something important, fix it.
+- If you naturally notice a new recurring pattern while doing the work, add it to the coverage memory before finishing.
 - Don't remove a pattern doc unless the pattern no longer exists in the code.
 - Don't rewrite docs that are already correct and clear. Every change should make the doc more helpful to a developer trying to write code that fits in.

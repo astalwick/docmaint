@@ -11,7 +11,7 @@ file_patterns:
   - "*.proto"
   - "*.graphql"
 includes:
-  - subsystem-discovery
+  - coverage-discovery
   - docs-awareness
 after:
   - review

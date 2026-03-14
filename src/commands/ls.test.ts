@@ -37,7 +37,7 @@ test("ls prints skills and mixins in separate sections", async () => {
     { name: "architecture-overview", description: "Architecture doc." },
   ]);
   listMixinsMock.mockReturnValue([
-    { name: "subsystem-discovery", description: "Track subsystems." },
+    { name: "coverage-discovery", description: "Track coverage." },
   ]);
 
   const program = new Command();
@@ -48,7 +48,7 @@ test("ls prints skills and mixins in separate sections", async () => {
   expect(console.log).toHaveBeenCalledWith("Skills:");
   expect(console.log).toHaveBeenCalledWith(expect.stringContaining("architecture-overview"));
   expect(console.log).toHaveBeenCalledWith("Mixins:");
-  expect(console.log).toHaveBeenCalledWith(expect.stringContaining("subsystem-discovery"));
+  expect(console.log).toHaveBeenCalledWith(expect.stringContaining("coverage-discovery"));
 });
 
 test("ls reports when neither skills nor mixins exist", async () => {

@@ -26,15 +26,15 @@ test("loadSkill parses frontmatter and body from a SKILL.md", () => {
   writeSkill(
     tmp,
     "test-skill",
-    'name: test-skill\ndescription: A test skill.\nallowed_targets:\n  - "docs/**"\noutput_mode: create\nmemory:\n  - subsystems\nincludes:\n  - subsystem-discovery',
+    'name: test-skill\ndescription: A test skill.\nallowed_targets:\n  - "docs/**"\noutput_mode: create\nmemory:\n  - coverage\nincludes:\n  - coverage-discovery',
     "# Purpose\n\nDo the thing.",
   );
 
   const skill = loadSkill(path.join(tmp, "test-skill"));
   expect(skill.frontmatter.name).toBe("test-skill");
   expect(skill.frontmatter.allowed_targets).toEqual(["docs/**"]);
-  expect(skill.frontmatter.memory).toEqual(["subsystems"]);
-  expect(skill.frontmatter.includes).toEqual(["subsystem-discovery"]);
+  expect(skill.frontmatter.memory).toEqual(["coverage"]);
+  expect(skill.frontmatter.includes).toEqual(["coverage-discovery"]);
   expect(skill.body).toContain("# Purpose");
 
   fs.rmSync(tmp, { recursive: true });

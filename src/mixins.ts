@@ -61,19 +61,26 @@ export function loadAllMixins(mixinsDir: string): Mixin[] {
     .map((name) => loadMixin(path.join(mixinsDir, name)));
 }
 
-export function copyBuiltinMixins(root: string): { added: string[]; skipped: string[] } {
+export function copyBuiltinMixins(root: string, opts?: { replace?: boolean }): { added: string[]; skipped: string[]; replaced: string[] } {
   const src = builtinMixinsDir();
   const dest = projectMixinsDir(root);
   fs.mkdirSync(dest, { recursive: true });
   const added: string[] = [];
   const skipped: string[] = [];
+  const replaced: string[] = [];
 
   for (const name of fs.readdirSync(src)) {
     const srcMixin = path.join(src, name);
     const destMixin = path.join(dest, name);
 
     if (fs.existsSync(destMixin)) {
-      skipped.push(name);
+      if (opts?.replace) {
+        fs.rmSync(destMixin, { recursive: true });
+        fs.cpSync(srcMixin, destMixin, { recursive: true });
+        replaced.push(name);
+      } else {
+        skipped.push(name);
+      }
       continue;
     }
 
@@ -81,5 +88,5 @@ export function copyBuiltinMixins(root: string): { added: string[]; skipped: str
     added.push(name);
   }
 
-  return { added, skipped };
+  return { added, skipped, replaced };
 }

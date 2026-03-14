@@ -21,11 +21,11 @@ function writeMixin(dir: string, name: string, frontmatter: string, body: string
 
 test("loadMixin parses frontmatter and body from a MIXIN.md", () => {
   const tmp = makeTmpDir();
-  writeMixin(tmp, "test-mixin", "name: test-mixin\ndescription: A test mixin.\nmemory:\n  - subsystems", "# Extra work\n\nTrack subsystems.");
+  writeMixin(tmp, "test-mixin", "name: test-mixin\ndescription: A test mixin.\nmemory:\n  - coverage", "# Extra work\n\nTrack coverage.");
 
   const mixin = loadMixin(path.join(tmp, "test-mixin"));
   expect(mixin.frontmatter.name).toBe("test-mixin");
-  expect(mixin.frontmatter.memory).toEqual(["subsystems"]);
+  expect(mixin.frontmatter.memory).toEqual(["coverage"]);
   expect(mixin.body).toContain("# Extra work");
 
   fs.rmSync(tmp, { recursive: true, force: true });
@@ -73,6 +73,22 @@ test("copyBuiltinMixins copies mixins and does not overwrite existing ones", () 
   const second = copyBuiltinMixins(tmp);
   expect(fs.readFileSync(mixinPath, "utf-8")).toBe("customized");
   expect(second.skipped.length).toBe(copiedMixins.length);
+
+  fs.rmSync(tmp, { recursive: true, force: true });
+});
+
+test("copyBuiltinMixins replaces existing mixins when asked", () => {
+  const tmp = makeTmpDir();
+
+  const first = copyBuiltinMixins(tmp);
+  expect(first.added.length).toBeGreaterThan(0);
+
+  const mixinPath = path.join(projectMixinsDir(tmp), first.added[0], "MIXIN.md");
+  fs.writeFileSync(mixinPath, "customized");
+
+  const second = copyBuiltinMixins(tmp, { replace: true });
+  expect(second.replaced.length).toBeGreaterThan(0);
+  expect(fs.readFileSync(mixinPath, "utf-8")).not.toBe("customized");
 
   fs.rmSync(tmp, { recursive: true, force: true });
 });

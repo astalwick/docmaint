@@ -55,7 +55,7 @@ beforeEach(() => {
   loadConfigMock.mockReturnValue(null);
   configDirMock.mockReturnValue(".docmaint");
   copyBuiltinSkillsMock.mockReturnValue({ added: ["arch"], skipped: [], replaced: [] });
-  copyBuiltinMixinsMock.mockReturnValue({ added: ["discovery"], skipped: [] });
+  copyBuiltinMixinsMock.mockReturnValue({ added: ["discovery"], skipped: [], replaced: [] });
 });
 
 afterEach(() => {
@@ -110,7 +110,7 @@ test("init does not invoke any agent", async () => {
 
 test("init reports added and existing skills/mixins", async () => {
   copyBuiltinSkillsMock.mockReturnValue({ added: ["arch"], skipped: ["deep-dive"], replaced: [] });
-  copyBuiltinMixinsMock.mockReturnValue({ added: [], skipped: ["discovery"] });
+  copyBuiltinMixinsMock.mockReturnValue({ added: [], skipped: ["discovery"], replaced: [] });
 
   const program = new Command();
   registerInitCommand(program);

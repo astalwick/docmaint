@@ -10,9 +10,9 @@ function makeTmpDir(): string {
 test("loadMemoryFile returns contents when the memory file exists", () => {
   const root = makeTmpDir();
   fs.mkdirSync(memoryDir(root), { recursive: true });
-  fs.writeFileSync(path.join(memoryDir(root), "subsystems.yaml"), "items:\n  - name: auth\n");
+  fs.writeFileSync(path.join(memoryDir(root), "coverage.yaml"), "subsystems:\n  - name: auth\n");
 
-  expect(loadMemoryFile(root, "subsystems")).toBe("items:\n  - name: auth\n");
+  expect(loadMemoryFile(root, "coverage")).toBe("subsystems:\n  - name: auth\n");
 
   fs.rmSync(root, { recursive: true, force: true });
 });
@@ -20,7 +20,7 @@ test("loadMemoryFile returns contents when the memory file exists", () => {
 test("loadMemoryFile returns an empty string when the memory file is missing", () => {
   const root = makeTmpDir();
 
-  expect(loadMemoryFile(root, "subsystems")).toBe("");
+  expect(loadMemoryFile(root, "coverage")).toBe("");
 
   fs.rmSync(root, { recursive: true, force: true });
 });
@@ -28,11 +28,11 @@ test("loadMemoryFile returns an empty string when the memory file is missing", (
 test("listMemoryFiles lists yaml files in the memory directory", () => {
   const root = makeTmpDir();
   fs.mkdirSync(memoryDir(root), { recursive: true });
-  fs.writeFileSync(path.join(memoryDir(root), "subsystems.yaml"), "");
+  fs.writeFileSync(path.join(memoryDir(root), "coverage.yaml"), "");
   fs.writeFileSync(path.join(memoryDir(root), "patterns.yaml"), "");
   fs.writeFileSync(path.join(memoryDir(root), "notes.txt"), "");
 
-  expect(listMemoryFiles(root).sort()).toEqual(["patterns", "subsystems"]);
+  expect(listMemoryFiles(root).sort()).toEqual(["coverage", "patterns"]);
 
   fs.rmSync(root, { recursive: true, force: true });
 });

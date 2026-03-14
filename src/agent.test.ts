@@ -22,14 +22,14 @@ function makeTmpDir(): string {
 test("renderPrompt resolves known variables in skill and mixin bodies without touching memory", () => {
   const root = makeTmpDir();
   fs.mkdirSync(path.join(root, ".docmaint", "memory"), { recursive: true });
-  fs.mkdirSync(path.join(root, ".docmaint", "mixins", "subsystem-discovery"), { recursive: true });
+  fs.mkdirSync(path.join(root, ".docmaint", "mixins", "coverage-discovery"), { recursive: true });
   fs.writeFileSync(
-    path.join(root, ".docmaint", "memory", "subsystems.yaml"),
-    "items:\n  - name: auth\nnote: \"{repo_name} should stay literal here\"\n",
+    path.join(root, ".docmaint", "memory", "coverage.yaml"),
+    "subsystems:\n  - name: auth\nnote: \"{repo_name} should stay literal here\"\n",
   );
   fs.writeFileSync(
-    path.join(root, ".docmaint", "mixins", "subsystem-discovery", "MIXIN.md"),
-    "---\nname: subsystem-discovery\ndescription: Track subsystems.\nmemory:\n  - subsystems\n---\nRepo: {repo_name}\nDocs: {docs_dir}",
+    path.join(root, ".docmaint", "mixins", "coverage-discovery", "MIXIN.md"),
+    "---\nname: coverage-discovery\ndescription: Track coverage.\nmemory:\n  - coverage\n---\nRepo: {repo_name}\nDocs: {docs_dir}",
   );
 
   const prompt = renderPrompt(
@@ -40,8 +40,8 @@ test("renderPrompt resolves known variables in skill and mixin bodies without to
         description: "Document architecture.",
         allowed_targets: ["dmdocs/architecture.md"],
         output_mode: "patch_or_create",
-        memory: ["subsystems"],
-        includes: ["subsystem-discovery"],
+        memory: ["coverage"],
+        includes: ["coverage-discovery"],
       },
       body: "# Purpose\n\nRepo: {repo_name}\nPath: {repo_path}\nUnknown: {leave_me_alone}",
     },
@@ -57,9 +57,9 @@ test("renderPrompt resolves known variables in skill and mixin bodies without to
   expect(prompt).toContain("Docs: dmdocs/gateway");
   expect(prompt).toContain("Unknown: {leave_me_alone}");
   expect(prompt).toContain('note: "{repo_name} should stay literal here"');
-  expect(prompt).toContain("## Memory: subsystems");
-  expect(prompt).toContain("items:");
-  expect(prompt).toContain("## Additional behavior: subsystem-discovery");
+  expect(prompt).toContain("## Memory: coverage");
+  expect(prompt).toContain("subsystems:");
+  expect(prompt).toContain("## Additional behavior: coverage-discovery");
   expect(prompt).toContain("Documentation lives under dmdocs/gateway");
 
   fs.rmSync(root, { recursive: true, force: true });
@@ -85,10 +85,10 @@ test("renderPrompt renders documented but unavailable variables as n/a", () => {
 
 test("buildUpdatePrompt includes repo context, changed files, skill body, and deduplicated memory", () => {
   const root = makeTmpDir();
-  fs.mkdirSync(path.join(root, ".docmaint", "mixins", "subsystem-discovery"), { recursive: true });
+  fs.mkdirSync(path.join(root, ".docmaint", "mixins", "coverage-discovery"), { recursive: true });
   fs.writeFileSync(
-    path.join(root, ".docmaint", "mixins", "subsystem-discovery", "MIXIN.md"),
-    "---\nname: subsystem-discovery\ndescription: Track subsystems.\nmemory:\n  - subsystems\n---\nNote new subsystems you encounter.",
+    path.join(root, ".docmaint", "mixins", "coverage-discovery", "MIXIN.md"),
+    "---\nname: coverage-discovery\ndescription: Track coverage.\nmemory:\n  - coverage\n---\nNote new coverage areas you encounter.",
   );
 
   const prompt = buildUpdatePrompt(
@@ -99,8 +99,8 @@ test("buildUpdatePrompt includes repo context, changed files, skill body, and de
         description: "Deep dive.",
         allowed_targets: ["dmdocs/subsystems/**"],
         output_mode: "patch_or_create",
-        memory: ["subsystems"],
-        includes: ["subsystem-discovery"],
+        memory: ["coverage"],
+        includes: ["coverage-discovery"],
       },
       body: "# Purpose\n\nDocument everything.\nRepo: {repo_name}\nPath: {repo_path}\nChanged:\n{changed_files}",
     },
@@ -117,9 +117,9 @@ test("buildUpdatePrompt includes repo context, changed files, skill body, and de
   expect(prompt).toContain("# Purpose");
   expect(prompt).toContain("Document everything.");
   expect(prompt).toContain("dmdocs/gateway");
-  expect(prompt).toContain("## Memory: subsystems");
-  expect(prompt).toContain("The current contents of .docmaint/memory/subsystems.yaml are empty.");
-  expect(prompt.match(/## Memory: subsystems/g)).toHaveLength(1);
+  expect(prompt).toContain("## Memory: coverage");
+  expect(prompt).toContain("The current contents of .docmaint/memory/coverage.yaml are empty.");
+  expect(prompt.match(/## Memory: coverage/g)).toHaveLength(1);
 
   fs.rmSync(root, { recursive: true, force: true });
 });
