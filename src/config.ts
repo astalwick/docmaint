@@ -46,19 +46,52 @@ export function writeConfig(root: string, config: Config): Config {
   return config;
 }
 
-export function createDefaultConfig(root: string): Config {
-  return writeConfig(root, DEFAULT_CONFIG);
+export function createDefaultConfig(root: string, docsDir?: string): Config {
+  const config = docsDir ? { ...DEFAULT_CONFIG, docs_dir: docsDir } : DEFAULT_CONFIG;
+  return writeConfig(root, config);
 }
 
-export function createMultiRepoConfig(root: string, repoPaths: string[]): Config {
-  return writeConfig(root, {
+export function createMultiRepoConfig(root: string, repoPaths: string[], docsDir?: string): Config {
+  const config: Config = {
     ...DEFAULT_CONFIG,
     repos: repoPaths.map((repoPath) => {
-      const resolvedPath = path.resolve(root, repoPath.trim());
+      const trimmed = repoPath.trim();
       return {
-        path: resolvedPath,
-        name: path.basename(resolvedPath),
+        path: trimmed,
+        name: path.basename(path.resolve(root, trimmed)),
       };
     }),
+  };
+  if (docsDir) config.docs_dir = docsDir;
+  return writeConfig(root, config);
+}
+
+export function addRepo(root: string, repoPath: string, name?: string): Config {
+  const config = loadConfig(root);
+  if (!config) throw new Error("No config found. Run `docmaint init` first.");
+
+  const resolvedNew = path.resolve(root, repoPath);
+  const alreadyExists = config.repos.some((r) => path.resolve(root, r.path) === resolvedNew);
+  if (alreadyExists) throw new Error(`Repo already in config: ${repoPath}`);
+
+  config.repos.push({
+    path: repoPath,
+    name: name ?? path.basename(resolvedNew),
   });
+  return writeConfig(root, config);
+}
+
+export function removeRepo(root: string, repoPath: string): Config {
+  const config = loadConfig(root);
+  if (!config) throw new Error("No config found. Run `docmaint init` first.");
+
+  const resolvedTarget = path.resolve(root, repoPath);
+  const before = config.repos.length;
+  config.repos = config.repos.filter((r) => path.resolve(root, r.path) !== resolvedTarget);
+
+  if (config.repos.length === before) {
+    throw new Error(`Repo not found in config: ${repoPath}`);
+  }
+
+  return writeConfig(root, config);
 }

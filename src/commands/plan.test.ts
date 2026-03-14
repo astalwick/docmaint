@@ -39,7 +39,7 @@ mockModule("../git.js", () => ({
   resolveCommit: resolveCommitMock,
 }));
 
-const { registerDiffCommand } = await import("./diff.js");
+const { registerPlanCommand } = await import("./plan.js");
 
 function makeTmpDir(): string {
   return fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "docmaint-test-")));
@@ -88,9 +88,9 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
-test("diff shows matched skills with file and target details", async () => {
+test("plan shows matched skills with file and target details", async () => {
   const program = new Command();
-  registerDiffCommand(program);
+  registerPlanCommand(program);
   explainSkillMatchesMock.mockReturnValue([
     {
       skill: {
@@ -102,7 +102,7 @@ test("diff shows matched skills with file and target details", async () => {
     },
   ]);
 
-  await program.parseAsync(["node", "docmaint", "diff"], { from: "node" });
+  await program.parseAsync(["node", "docmaint", "plan"], { from: "node" });
 
   expect(console.log).toHaveBeenCalledWith("  Matched skills:");
   expect(console.log).toHaveBeenCalledWith("    - skill-a");
@@ -111,20 +111,20 @@ test("diff shows matched skills with file and target details", async () => {
   expect(console.log).toHaveBeenCalledWith("      targets: dmdocs/overview.md");
 });
 
-test("diff is explicit when nothing matches", async () => {
+test("plan is explicit when nothing matches", async () => {
   const program = new Command();
-  registerDiffCommand(program);
+  registerPlanCommand(program);
   getChangedFilesMock.mockReturnValue(["README.md"]);
   explainSkillMatchesMock.mockReturnValue([]);
 
-  await program.parseAsync(["node", "docmaint", "diff"], { from: "node" });
+  await program.parseAsync(["node", "docmaint", "plan"], { from: "node" });
 
   expect(console.log).toHaveBeenCalledWith("  No skills matched the changed files.");
 });
 
-test("diff reports on-demand-only skills with no file_patterns", async () => {
+test("plan reports on-demand-only skills with no file_patterns", async () => {
   const program = new Command();
-  registerDiffCommand(program);
+  registerPlanCommand(program);
   loadAllSkillsMock.mockReturnValue([
     {
       frontmatter: { name: "manual-skill", allowed_targets: ["dmdocs/manual.md"] },
@@ -133,67 +133,46 @@ test("diff reports on-demand-only skills with no file_patterns", async () => {
   ]);
   explainSkillMatchesMock.mockReturnValue([]);
 
-  await program.parseAsync(["node", "docmaint", "diff"], { from: "node" });
+  await program.parseAsync(["node", "docmaint", "plan"], { from: "node" });
 
   expect(console.log).toHaveBeenCalledWith("  On-demand only skills (no file_patterns): manual-skill");
 });
 
-test("diff exits early when no skills are available", async () => {
+test("plan exits early when no skills are available", async () => {
   const program = new Command();
-  registerDiffCommand(program);
+  registerPlanCommand(program);
   loadAllSkillsMock.mockReturnValue([]);
 
-  await program.parseAsync(["node", "docmaint", "diff"], { from: "node" });
+  await program.parseAsync(["node", "docmaint", "plan"], { from: "node" });
 
   expect(console.log).toHaveBeenCalledWith("No skills found. Run `docmaint init` or `docmaint refresh-skills`.");
 });
 
-test("diff --skill filters output to named skills", async () => {
+test("plan --skill shows skills as unconditional without needing state", async () => {
   const program = new Command();
-  registerDiffCommand(program);
-  loadAllSkillsMock.mockReturnValue([
-    {
-      frontmatter: { name: "skill-a", allowed_targets: ["dmdocs/a.md"], file_patterns: ["src/**"], scope: "repo" },
-      body: "# A",
-    },
-    {
-      frontmatter: { name: "skill-b", allowed_targets: ["dmdocs/b.md"], file_patterns: ["lib/**"], scope: "repo" },
-      body: "# B",
-    },
-  ]);
-  explainSkillMatchesMock.mockReturnValue([
-    {
-      skill: {
-        frontmatter: { name: "skill-a", allowed_targets: ["dmdocs/a.md"] },
-        body: "# A",
-      },
-      matchedFiles: ["src/cli.ts"],
-      matchedPatterns: ["src/**"],
-    },
-  ]);
+  registerPlanCommand(program);
+  loadStateMock.mockReturnValue(null);
 
-  await program.parseAsync(["node", "docmaint", "diff", "--skill", "skill-a"], { from: "node" });
+  await program.parseAsync(["node", "docmaint", "plan", "--skill", "skill-a"], { from: "node" });
 
-  // explainSkillMatches should only receive the filtered skill
-  expect(explainSkillMatchesMock).toHaveBeenCalledWith(
-    [expect.objectContaining({ frontmatter: expect.objectContaining({ name: "skill-a" }) })],
-    expect.any(Array),
-  );
+  expect(console.log).toHaveBeenCalledWith(expect.stringContaining("Skills to run (via --skill)"));
+  // Should not require state
+  expect(console.log).not.toHaveBeenCalledWith(expect.stringContaining("No previous run found"));
 });
 
-test("diff --skill rejects unknown skill names", async () => {
+test("plan --skill rejects unknown skill names", async () => {
   const program = new Command();
-  registerDiffCommand(program);
+  registerPlanCommand(program);
 
-  await program.parseAsync(["node", "docmaint", "diff", "--skill", "nonexistent"], { from: "node" });
+  await program.parseAsync(["node", "docmaint", "plan", "--skill", "nonexistent"], { from: "node" });
 
   expect(console.error).toHaveBeenCalledWith("Unknown skill(s): nonexistent");
   expect(process.exitCode).toBe(1);
 });
 
-test("diff --repos filters to named repos", async () => {
+test("plan --repo filters to named repos", async () => {
   const program = new Command();
-  registerDiffCommand(program);
+  registerPlanCommand(program);
   loadConfigMock.mockReturnValue({
     agent: "claude",
     docs_dir: "dmdocs/",
@@ -213,15 +192,15 @@ test("diff --repos filters to named repos", async () => {
   resolveCommitMock.mockReturnValue("resolved");
   getCurrentCommitMock.mockReturnValue("head");
 
-  await program.parseAsync(["node", "docmaint", "diff", "--repos", "apps/billing"], { from: "node" });
+  await program.parseAsync(["node", "docmaint", "plan", "--repo", "apps/billing"], { from: "node" });
 
   expect(resolveCommitMock).toHaveBeenCalledTimes(1);
   expect(resolveCommitMock).toHaveBeenCalledWith(path.resolve(root, "apps/billing"), "bill-base");
 });
 
-test("diff shows cross-repo skills that would match", async () => {
+test("plan shows cross-repo skills that would match", async () => {
   const program = new Command();
-  registerDiffCommand(program);
+  registerPlanCommand(program);
   loadConfigMock.mockReturnValue({
     agent: "claude",
     docs_dir: "dmdocs/",
@@ -257,7 +236,7 @@ test("diff shows cross-repo skills that would match", async () => {
       }));
   });
 
-  await program.parseAsync(["node", "docmaint", "diff"], { from: "node" });
+  await program.parseAsync(["node", "docmaint", "plan"], { from: "node" });
 
   expect(console.log).toHaveBeenCalledWith("\nCross-repo:");
   expect(console.log).toHaveBeenCalledWith("    - cross-skill");

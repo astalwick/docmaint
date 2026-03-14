@@ -123,20 +123,26 @@ export function matchSkills(skills: Skill[], changedFiles: string[]): Skill[] {
   });
 }
 
-export function copyBuiltinSkills(root: string): { added: string[]; skipped: string[] } {
+export function copyBuiltinSkills(root: string, opts?: { replace?: boolean }): { added: string[]; skipped: string[]; replaced: string[] } {
   const src = builtinSkillsDir();
   const dest = projectSkillsDir(root);
   fs.mkdirSync(dest, { recursive: true });
   const added: string[] = [];
   const skipped: string[] = [];
+  const replaced: string[] = [];
 
   for (const name of fs.readdirSync(src)) {
     const srcSkill = path.join(src, name);
     const destSkill = path.join(dest, name);
 
-    // Don't overwrite — user may have customized it.
     if (fs.existsSync(destSkill)) {
-      skipped.push(name);
+      if (opts?.replace) {
+        fs.rmSync(destSkill, { recursive: true });
+        fs.cpSync(srcSkill, destSkill, { recursive: true });
+        replaced.push(name);
+      } else {
+        skipped.push(name);
+      }
       continue;
     }
 
@@ -144,5 +150,5 @@ export function copyBuiltinSkills(root: string): { added: string[]; skipped: str
     added.push(name);
   }
 
-  return { added, skipped };
+  return { added, skipped, replaced };
 }

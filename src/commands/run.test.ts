@@ -54,7 +54,7 @@ mockModule("../git.js", () => ({
   resolveCommit: resolveCommitMock,
 }));
 
-const { registerUpdateCommand } = await import("./update.js");
+const { registerRunCommand } = await import("./run.js");
 
 function makeTmpDir(): string {
   return fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "docmaint-test-")));
@@ -116,11 +116,11 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
-test("update uses --agent over config agent", async () => {
+test("run uses --agent over config agent", async () => {
   const program = new Command();
-  registerUpdateCommand(program);
+  registerRunCommand(program);
 
-  await program.parseAsync(["node", "docmaint", "update", "--agent", "codex"], { from: "node" });
+  await program.parseAsync(["node", "docmaint", "run", "--agent", "codex"], { from: "node" });
 
   expect(runPassMock).toHaveBeenCalledWith(
     expect.objectContaining({ agent: "codex" }),
@@ -128,13 +128,12 @@ test("update uses --agent over config agent", async () => {
   expect(detectAgentBackendMock).toHaveBeenCalledWith("codex");
 });
 
-test("update uses --docs-dir over config docs dir", async () => {
+test("run uses --docs-dir over config docs dir", async () => {
   const program = new Command();
-  registerUpdateCommand(program);
+  registerRunCommand(program);
 
-  await program.parseAsync(["node", "docmaint", "update", "--docs-dir", "tmpdocs/"], { from: "node" });
+  await program.parseAsync(["node", "docmaint", "run", "--docs-dir", "tmpdocs/"], { from: "node" });
 
-  expect(getChangedFilesMock).toHaveBeenCalledWith(path.resolve(process.cwd(), "."), "abc123-resolved");
   expect(buildUpdatePromptMock).toHaveBeenCalledWith(
     root,
     expect.objectContaining({ body: "# Skill" }),
@@ -145,56 +144,91 @@ test("update uses --docs-dir over config docs dir", async () => {
   );
 });
 
-test("update uses --since when there is no prior state", async () => {
+test("run uses --since when there is no prior state", async () => {
   const program = new Command();
-  registerUpdateCommand(program);
+  registerRunCommand(program);
   loadStateMock.mockReturnValue(null);
 
-  await program.parseAsync(["node", "docmaint", "update", "--since", "HEAD~1"], { from: "node" });
+  await program.parseAsync(["node", "docmaint", "run", "--since", "HEAD~1"], { from: "node" });
 
   expect(resolveCommitMock).toHaveBeenCalledWith(path.resolve(process.cwd(), "."), "HEAD~1");
   expect(getChangedFilesMock).toHaveBeenCalledWith(path.resolve(process.cwd(), "."), "abc123-resolved");
 });
 
-test("update fails before invoking the agent when --since is invalid", async () => {
+test("run does a full pass when no state exists and --all is not given", async () => {
   const program = new Command();
-  registerUpdateCommand(program);
+  registerRunCommand(program);
+  loadStateMock.mockReturnValue(null);
+
+  await program.parseAsync(["node", "docmaint", "run"], { from: "node" });
+
+  // Should run without needing changed files (full pass)
+  expect(runPassMock).toHaveBeenCalled();
+  expect(console.log).toHaveBeenCalledWith(expect.stringContaining("full pass"));
+});
+
+test("run --all forces a full pass even with state", async () => {
+  const program = new Command();
+  registerRunCommand(program);
+
+  await program.parseAsync(["node", "docmaint", "run", "--all"], { from: "node" });
+
+  // Should not call getChangedFiles or matchSkills
+  expect(matchSkillsMock).not.toHaveBeenCalled();
+  expect(runPassMock).toHaveBeenCalled();
+  expect(console.log).toHaveBeenCalledWith(expect.stringContaining("full pass"));
+});
+
+test("run --skill works without state", async () => {
+  const program = new Command();
+  registerRunCommand(program);
+  loadStateMock.mockReturnValue(null);
+
+  await program.parseAsync(["node", "docmaint", "run", "--skill", "skill-a"], { from: "node" });
+
+  expect(runPassMock).toHaveBeenCalled();
+  expect(console.log).toHaveBeenCalledWith(expect.stringContaining("via --skill"));
+});
+
+test("run fails before invoking the agent when --since is invalid", async () => {
+  const program = new Command();
+  registerRunCommand(program);
   resolveCommitMock.mockImplementation(() => {
     throw new Error("bad commit");
   });
 
-  await program.parseAsync(["node", "docmaint", "update", "--since", "missing"], { from: "node" });
+  await program.parseAsync(["node", "docmaint", "run", "--since", "missing"], { from: "node" });
 
   expect(runPassMock).not.toHaveBeenCalled();
   expect(writeStateMock).not.toHaveBeenCalled();
   expect(console.error).toHaveBeenCalledWith("Repo .: baseline commit missing is not available.");
 });
 
-test("update exits early when no skills are available", async () => {
+test("run exits early when no skills are available", async () => {
   const program = new Command();
-  registerUpdateCommand(program);
+  registerRunCommand(program);
   loadAllSkillsMock.mockReturnValue([]);
 
-  await program.parseAsync(["node", "docmaint", "update"], { from: "node" });
+  await program.parseAsync(["node", "docmaint", "run"], { from: "node" });
 
   expect(console.log).toHaveBeenCalledWith("No skills found. Run `docmaint init` or `docmaint refresh-skills`.");
   expect(runPassMock).not.toHaveBeenCalled();
   expect(writeStateMock).not.toHaveBeenCalled();
 });
 
-test("update sets non-zero exit code when a skill fails", async () => {
+test("run sets non-zero exit code when a skill fails", async () => {
   const program = new Command();
-  registerUpdateCommand(program);
+  registerRunCommand(program);
   runPassMock.mockImplementation(async () => ({ exitCode: 2, touchedFiles: [] }));
 
-  await program.parseAsync(["node", "docmaint", "update"], { from: "node" });
+  await program.parseAsync(["node", "docmaint", "run"], { from: "node" });
 
   expect(process.exitCode).toBe(1);
 });
 
-test("update --repos filters to named repos", async () => {
+test("run --repo filters to named repos", async () => {
   const program = new Command();
-  registerUpdateCommand(program);
+  registerRunCommand(program);
   loadConfigMock.mockReturnValue({
     agent: "claude",
     docs_dir: "dmdocs/",
@@ -213,15 +247,15 @@ test("update --repos filters to named repos", async () => {
   resolveCommitMock.mockReturnValue("resolved");
   getCurrentCommitMock.mockReturnValue("head");
 
-  await program.parseAsync(["node", "docmaint", "update", "--repos", "apps/gateway"], { from: "node" });
+  await program.parseAsync(["node", "docmaint", "run", "--repo", "apps/gateway"], { from: "node" });
 
   expect(resolveCommitMock).toHaveBeenCalledTimes(1);
   expect(resolveCommitMock).toHaveBeenCalledWith(path.resolve(root, "apps/gateway"), "gateway-base");
 });
 
-test("update runs matching cross-repo skills once with grouped changed files", async () => {
+test("run runs matching cross-repo skills with grouped changed files", async () => {
   const program = new Command();
-  registerUpdateCommand(program);
+  registerRunCommand(program);
   loadConfigMock.mockReturnValue({
     agent: "claude",
     docs_dir: "dmdocs/",
@@ -265,7 +299,7 @@ test("update runs matching cross-repo skills once with grouped changed files", a
     });
   });
 
-  await program.parseAsync(["node", "docmaint", "update"], { from: "node" });
+  await program.parseAsync(["node", "docmaint", "run"], { from: "node" });
 
   expect(buildUpdatePromptMock).toHaveBeenCalledTimes(1);
   expect(buildCrossRepoUpdatePromptMock).toHaveBeenCalledWith(
@@ -283,5 +317,118 @@ test("update runs matching cross-repo skills once with grouped changed files", a
   );
   expect(runPassMock).toHaveBeenLastCalledWith(
     expect.objectContaining({ prompt: "cross-repo-prompt", workingDir: root }),
+  );
+});
+
+test("run excludes after_only skills from default run but includes them with --skill", async () => {
+  loadAllSkillsMock.mockReturnValue([
+    {
+      frontmatter: { name: "arch", description: "Architecture", scope: "repo" },
+      body: "# Arch",
+    },
+    {
+      frontmatter: { name: "review", description: "Review", after_only: true, scope: "repo" },
+      body: "# Review",
+    },
+  ]);
+  matchSkillsMock.mockImplementation((skills) => skills);
+  buildUpdatePromptMock.mockReturnValue("prompt");
+
+  // Default run: only arch runs
+  const program1 = new Command();
+  registerRunCommand(program1);
+  await program1.parseAsync(["node", "docmaint", "run"], { from: "node" });
+  expect(buildUpdatePromptMock).toHaveBeenCalledTimes(1);
+  expect(buildUpdatePromptMock).toHaveBeenCalledWith(
+    root,
+    expect.objectContaining({ body: "# Arch" }),
+    expect.any(String),
+    expect.any(String),
+    expect.any(String),
+    expect.any(Array),
+  );
+
+  buildUpdatePromptMock.mockClear();
+  runPassMock.mockClear();
+
+  // --skill review: review runs
+  const program2 = new Command();
+  registerRunCommand(program2);
+  await program2.parseAsync(["node", "docmaint", "run", "--skill", "review"], { from: "node" });
+  expect(buildUpdatePromptMock).toHaveBeenCalledTimes(1);
+  expect(buildUpdatePromptMock).toHaveBeenCalledWith(
+    root,
+    expect.objectContaining({ body: "# Review" }),
+    expect.any(String),
+    expect.any(String),
+    expect.any(String),
+    expect.any(Array),
+  );
+});
+
+test("run --repo preserves state for repos outside the filter", async () => {
+  const program = new Command();
+  registerRunCommand(program);
+  loadConfigMock.mockReturnValue({
+    agent: "claude",
+    docs_dir: "dmdocs/",
+    repos: [{ path: "apps/gateway", name: "gateway" }, { path: "apps/billing", name: "billing" }],
+  });
+  loadStateMock.mockReturnValue({
+    last_run: {
+      timestamp: "2026-03-08T00:00:00.000Z",
+      repos: {
+        "apps/gateway": { commit: "gateway-prev" },
+        "apps/billing": { commit: "billing-prev" },
+      },
+      skills_run: ["skill-a"],
+    },
+  });
+  resolveCommitMock.mockReturnValue("resolved");
+  getCurrentCommitMock.mockReturnValue("gateway-new");
+
+  await program.parseAsync(["node", "docmaint", "run", "--repo", "apps/gateway"], { from: "node" });
+
+  // State should include the new gateway commit AND the preserved billing commit
+  expect(writeStateMock).toHaveBeenCalledWith(
+    root,
+    expect.objectContaining({
+      last_run: expect.objectContaining({
+        repos: expect.objectContaining({
+          "apps/gateway": { commit: "gateway-new" },
+          "apps/billing": { commit: "billing-prev" },
+        }),
+      }),
+    }),
+  );
+});
+
+test("run treats skill as failed when a post-pass fails", async () => {
+  const program = new Command();
+  registerRunCommand(program);
+  loadAllSkillsMock.mockReturnValue([
+    {
+      frontmatter: { name: "arch", description: "Architecture", scope: "repo" },
+      body: "# Arch",
+    },
+  ]);
+  matchSkillsMock.mockReturnValue([
+    {
+      frontmatter: { name: "arch", description: "Architecture", scope: "repo" },
+      body: "# Arch",
+    },
+  ]);
+  buildUpdatePromptMock.mockReturnValue("prompt");
+  runPassMock.mockImplementation(async () => ({ exitCode: 0, touchedFiles: ["arch.md"] }));
+  runAfterPassesMock.mockImplementation(async () => false);
+
+  await program.parseAsync(["node", "docmaint", "run"], { from: "node" });
+
+  expect(process.exitCode).toBe(1);
+  expect(writeStateMock).toHaveBeenCalledWith(
+    root,
+    expect.objectContaining({
+      last_run: expect.objectContaining({ skills_run: [] }),
+    }),
   );
 });

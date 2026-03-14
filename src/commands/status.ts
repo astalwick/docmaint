@@ -10,7 +10,9 @@ export function registerStatusCommand(program: Command) {
   program
     .command("status")
     .description("Show the current state of documentation")
-    .action(() => {
+    .option("-r, --repo <path...>", "Only show the named repo(s)")
+    .option("-s, --skill <name...>", "Only show the named skill(s)")
+    .action((opts: { repo?: string[]; skill?: string[] }) => {
       const root = process.cwd();
       const config = loadConfig(root);
       const state = loadState(root);
@@ -22,7 +24,7 @@ export function registerStatusCommand(program: Command) {
       }
 
       if (!state) {
-        console.log("No previous run found. Run `docmaint init` first.");
+        console.log("No previous run found. Run `docmaint run` first.");
         return;
       }
 
@@ -31,9 +33,30 @@ export function registerStatusCommand(program: Command) {
         return;
       }
 
-      const allSkills = loadAllSkills(skillsDir);
+      let allSkills = loadAllSkills(skillsDir);
+
+      if (opts.skill) {
+        const unknown = opts.skill.filter((name) => !allSkills.some((s) => s.frontmatter.name === name));
+        if (unknown.length > 0) {
+          console.error(`Unknown skill(s): ${unknown.join(", ")}`);
+          process.exitCode = 1;
+          return;
+        }
+        allSkills = allSkills.filter((s) => opts.skill!.includes(s.frontmatter.name));
+      }
+
+      const filterPaths = opts.repo?.map((p) => path.resolve(root, p));
+      const repos_to_process = filterPaths
+        ? config.repos.filter((repo) => filterPaths.includes(path.resolve(root, repo.path)))
+        : config.repos;
+
+      if (filterPaths && repos_to_process.length === 0) {
+        console.log("No repos matched the --repo filter.");
+        return;
+      }
+
       const repoSkills = allSkills.filter((skill) => skill.frontmatter.scope !== "cross_repo");
-      const isSingleRepo = config.repos.length === 1 && config.repos[0].path === ".";
+      const isSingleRepo = repos_to_process.length === 1 && repos_to_process[0].path === ".";
       const crossRepoSkills = isSingleRepo
         ? []
         : allSkills.filter((skill) => skill.frontmatter.scope === "cross_repo");
@@ -43,7 +66,7 @@ export function registerStatusCommand(program: Command) {
 
       const allChangedFiles: string[] = [];
 
-      for (const repo of config.repos) {
+      for (const repo of repos_to_process) {
         const baselineInput = state.last_run.repos[repo.path]?.commit;
 
         if (!baselineInput) {

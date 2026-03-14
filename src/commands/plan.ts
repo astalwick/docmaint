@@ -3,18 +3,18 @@ import fs from "node:fs";
 import path from "node:path";
 import { loadConfig } from "../config.js";
 import { getChangedFiles, getCurrentCommit, resolveCommit } from "../git.js";
-import { explainSkillMatches, loadAllSkills, matchSkills, projectSkillsDir } from "../skills.js";
+import { explainSkillMatches, loadAllSkills, projectSkillsDir } from "../skills.js";
 import { loadState } from "../state.js";
 
-export function registerDiffCommand(program: Command) {
+export function registerPlanCommand(program: Command) {
   program
-    .command("diff")
-    .description("Preview what update would do right now")
+    .command("plan")
+    .description("Preview what run would do right now")
     .option("--docs-dir <path>", "Override which docs directory to use for this run")
     .option("--since <commit>", "Override the baseline commit for this run")
-    .option("-s, --skill <name...>", "Only show the named skill(s)")
-    .option("--repos <paths>", "Only process the named repo(s) (comma-separated)")
-    .action((opts: { docsDir?: string; since?: string; skill?: string[]; repos?: string }) => {
+    .option("-s, --skill <name...>", "Show named skill(s) as unconditional")
+    .option("-r, --repo <path...>", "Only process the named repo(s)")
+    .action((opts: { docsDir?: string; since?: string; skill?: string[]; repo?: string[] }) => {
       const root = process.cwd();
       const config = loadConfig(root);
 
@@ -29,17 +29,13 @@ export function registerDiffCommand(program: Command) {
         return;
       }
 
-      const state = loadState(root);
-      if (!state && !opts.since) {
-        console.log("No previous run found. Run `docmaint init` first or pass `--since <commit>`.");
-        return;
-      }
-
-      let allSkills = loadAllSkills(skillsDir);
+      const allSkills = loadAllSkills(skillsDir);
       if (allSkills.length === 0) {
         console.log("No skills found. Run `docmaint init` or `docmaint refresh-skills`.");
         return;
       }
+
+      const explicitSkills = !!opts.skill;
 
       if (opts.skill) {
         const unknown = opts.skill.filter((name) => !allSkills.some((skill) => skill.frontmatter.name === name));
@@ -48,31 +44,68 @@ export function registerDiffCommand(program: Command) {
           process.exitCode = 1;
           return;
         }
-        allSkills = allSkills.filter((skill) => opts.skill!.includes(skill.frontmatter.name));
       }
 
-      if (opts.repos) {
-        const filterPaths = opts.repos.split(",").map((p) => path.resolve(root, p.trim()));
-        config.repos = config.repos.filter((repo) => filterPaths.includes(path.resolve(root, repo.path)));
-        if (config.repos.length === 0) {
-          console.log("No repos matched the --repos filter.");
-          return;
-        }
+      // When --skill is not given, we need state or --since for the baseline
+      const state = loadState(root);
+      if (!explicitSkills && !state && !opts.since) {
+        console.log("No previous run found. Run `docmaint run` first or pass `--since <commit>`.");
+        return;
       }
 
-      const repoSkills = allSkills.filter((skill) => skill.frontmatter.scope !== "cross_repo");
-      const isSingleRepo = config.repos.length === 1 && config.repos[0].path === ".";
+      const selectedSkills = explicitSkills
+        ? allSkills.filter((skill) => opts.skill!.includes(skill.frontmatter.name))
+        : allSkills;
+
+      const filterPaths = opts.repo?.map((p) => path.resolve(root, p));
+      const repos_to_process = filterPaths
+        ? config.repos.filter((repo) => filterPaths.includes(path.resolve(root, repo.path)))
+        : config.repos;
+
+      if (filterPaths && repos_to_process.length === 0) {
+        console.log("No repos matched the --repo filter.");
+        return;
+      }
+
+      const repoSkills = selectedSkills.filter((skill) => skill.frontmatter.scope !== "cross_repo");
+      const isSingleRepo = repos_to_process.length === 1 && repos_to_process[0].path === ".";
       const crossRepoSkills = isSingleRepo
         ? []
-        : allSkills.filter((skill) => skill.frontmatter.scope === "cross_repo");
+        : selectedSkills.filter((skill) => skill.frontmatter.scope === "cross_repo");
 
       const docsDir = opts.docsDir ?? config.docs_dir;
 
       console.log(`Docs dir: ${docsDir}`);
 
+      if (explicitSkills) {
+        // --skill given: show these skills as unconditional (mirrors run --skill)
+        for (const repo of repos_to_process) {
+          const repoPath = path.resolve(root, repo.path);
+          const repoName = repo.name ?? path.basename(repoPath);
+          const repoDocsDir =
+            repos_to_process.length === 1 && repo.path === "."
+              ? docsDir
+              : path.join(docsDir, repoName);
+
+          console.log(`\nRepo ${repo.path}:`);
+          console.log(`  Docs dir: ${repoDocsDir}`);
+          if (repoSkills.length > 0) {
+            console.log(`  Skills to run (via --skill): ${repoSkills.map((s) => s.frontmatter.name).join(", ")}`);
+          }
+        }
+
+        if (crossRepoSkills.length > 0) {
+          console.log(`\nCross-repo:`);
+          console.log(`  Docs dir: ${docsDir}`);
+          console.log(`  Skills to run (via --skill): ${crossRepoSkills.map((s) => s.frontmatter.name).join(", ")}`);
+        }
+        return;
+      }
+
+      // Normal incremental plan
       const allChangedFiles: string[] = [];
 
-      for (const repo of config.repos) {
+      for (const repo of repos_to_process) {
         const baselineSource = opts.since ? "--since" : "state";
         const baselineInput = opts.since ?? state?.last_run.repos[repo.path]?.commit;
 
@@ -86,7 +119,7 @@ export function registerDiffCommand(program: Command) {
           const baselineCommit = resolveCommit(repoPath, baselineInput);
           const repoName = repo.name ?? path.basename(repoPath);
           const repoDocsDir =
-            config.repos.length === 1 && repo.path === "."
+            repos_to_process.length === 1 && repo.path === "."
               ? docsDir
               : path.join(docsDir, repoName);
           const currentCommit = getCurrentCommit(repoPath);

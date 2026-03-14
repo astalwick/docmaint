@@ -18,6 +18,7 @@ beforeEach(() => {
   copyBuiltinSkillsMock.mockReturnValue({
     added: ["repo-summary"],
     skipped: ["architecture-overview"],
+    replaced: [],
   });
 });
 
@@ -33,4 +34,20 @@ test("refresh-skills reports added and skipped skills", async () => {
 
   expect(console.log).toHaveBeenCalledWith("Added: repo-summary");
   expect(console.log).toHaveBeenCalledWith("Skipped existing: architecture-overview");
+});
+
+test("refresh-skills --replace passes replace option and reports replaced", async () => {
+  copyBuiltinSkillsMock.mockReturnValue({
+    added: [],
+    skipped: [],
+    replaced: ["architecture-overview", "repo-summary"],
+  });
+
+  const program = new Command();
+  registerRefreshSkillsCommand(program);
+
+  await program.parseAsync(["node", "docmaint", "refresh-skills", "--replace"], { from: "node" });
+
+  expect(copyBuiltinSkillsMock).toHaveBeenCalledWith(expect.any(String), { replace: true });
+  expect(console.log).toHaveBeenCalledWith("Replaced: architecture-overview, repo-summary");
 });
