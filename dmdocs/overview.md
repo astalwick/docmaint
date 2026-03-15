@@ -98,4 +98,5 @@ npm run build
 - [`src/agent.ts`](../src/agent.ts) renders prompts and invokes the external agent backend.
 - [`src/pass.ts`](../src/pass.ts) snapshots the docs directory before and after a run, diffs the results, and drives `after` passes.
 - [`src/skills.ts`](../src/skills.ts) and [`src/mixins.ts`](../src/mixins.ts) load and match skill definitions.
+- [`src/memory.ts`](../src/memory.ts) loads the persistent context files from `.docmaint/memory/` into prompts.
 - [`src/config.ts`](../src/config.ts), [`src/state.ts`](../src/state.ts), and [`src/git.ts`](../src/git.ts) define the repo-local config, run state, and git integration.

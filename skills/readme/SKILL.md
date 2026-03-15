@@ -7,6 +7,7 @@ output_mode: patch_or_create
 file_patterns:
   - '**'
 includes:
+  - update-aware
   - docs-awareness
 after:
   - review

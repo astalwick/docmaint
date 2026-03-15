@@ -14,6 +14,7 @@ file_patterns:
   - "*.graphql"
   - "openapi/**"
 includes:
+  - update-aware
   - docs-awareness
 after:
   - review

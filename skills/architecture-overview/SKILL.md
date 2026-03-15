@@ -11,6 +11,7 @@ file_patterns:
   - "*.proto"
   - "*.graphql"
 includes:
+  - update-aware
   - coverage-discovery
   - docs-awareness
 after:

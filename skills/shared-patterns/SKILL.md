@@ -10,6 +10,7 @@ file_patterns:
 memory:
   - coverage
 includes:
+  - update-aware
   - coverage-discovery
   - docs-awareness
 after:

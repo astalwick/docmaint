@@ -24,16 +24,27 @@ The following documentation files were created or modified under {docs_dir}:
 
 Review whether the generated documentation helps a developer understand the codebase. That is the only goal — making the code more transparent and easier to jump into.
 
-For each file listed above:
+## Start with the diff
 
-- Accuracy: do claims match the actual source code? Read source files to verify. Remove or fix anything wrong.
-- Usefulness: does every section earn its place? Remove filler, generic descriptions, or information a developer wouldn't need. If a paragraph doesn't help someone understand the code better, cut it.
-- Clarity: would a new team member understand this on first read without having to cross-reference the source?
-- Consistency: does this align with other docs in the same directory?
+Before reading source files, do a diff on each touched doc file listed above. This tells you exactly what the previous skill changed. Focus your review primarily on the new or modified content — that's where errors and quality issues are most likely.
+
+Do not re-verify unchanged sections unless something in the diff introduces a contradiction with them, or unless there is a clear issue.
+
+## Review criteria (applied to the changed content)
+
+- Accuracy: do the new or modified claims match the actual source code? Read the source files needed to verify the diff — avoid reading too much code.
+- Usefulness: does the new content earn its place? Remove filler, generic descriptions, or information a developer wouldn't need.
+- Clarity: would a new team member understand the changed sections on first read?
+- Consistency: does the new content align with the rest of the doc and other docs in the directory?
+
+## Coverage gap check
 
 Use the coverage memory as a gap check:
+
 - If it points to an important area that is missing from the touched docs and clearly belongs in the current documentation set, add or expand the right doc.
 - If you discover an important area that is not in coverage memory yet, update the coverage memory before finishing.
+
+## Guidelines
 
 Make direct improvements. Do not add review markers, TODO comments, or meta-commentary.
 
