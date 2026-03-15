@@ -15,6 +15,7 @@ export type SkillFrontmatter = {
   includes?: string[];
   after?: string[];
   after_only?: boolean;
+  final?: boolean;
   agent?: string;
   model?: string;
   effort?: string;
@@ -63,7 +64,9 @@ export function loadSkill(skillDir: string): Skill {
   };
 }
 
-export function listSkills(skillsDir: string): { name: string; description: string; after?: string[]; after_only?: boolean }[] {
+export function listSkills(
+  skillsDir: string,
+): { name: string; description: string; after?: string[]; after_only?: boolean; final?: boolean }[] {
   if (!fs.existsSync(skillsDir)) return [];
 
   return fs
@@ -76,6 +79,7 @@ export function listSkills(skillsDir: string): { name: string; description: stri
         description: skill.frontmatter.description,
         after: skill.frontmatter.after,
         after_only: skill.frontmatter.after_only,
+        final: skill.frontmatter.final,
       };
     });
 }

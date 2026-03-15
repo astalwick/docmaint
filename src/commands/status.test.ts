@@ -146,6 +146,66 @@ test("status shows cross-repo section with matched skills", async () => {
   expect(console.log).toHaveBeenCalledWith("  Skills ready: cross-skill");
 });
 
+test("status shows final repo skills when repo skills are ready", async () => {
+  const program = new Command();
+  registerStatusCommand(program);
+
+  const repoSkill = {
+    frontmatter: { name: "repo-skill", allowed_targets: ["dmdocs/a.md"], file_patterns: ["src/**"], scope: "repo" },
+    body: "# Repo",
+  };
+  const finalSkill = {
+    frontmatter: { name: "docs-index", allowed_targets: ["dmdocs/README.md"], final: true, scope: "repo" },
+    body: "# Index",
+  };
+  loadAllSkillsMock.mockReturnValue([repoSkill, finalSkill]);
+  matchSkillsMock.mockReturnValue([repoSkill]);
+
+  await program.parseAsync(["node", "docmaint", "status"], { from: "node" });
+
+  expect(console.log).toHaveBeenCalledWith("  Final skills ready: docs-index");
+});
+
+test("status shows final cross-repo skills when repo work would run", async () => {
+  const program = new Command();
+  registerStatusCommand(program);
+
+  loadConfigMock.mockReturnValue({
+    agent: "claude",
+    docs_dir: "dmdocs/",
+    repos: [{ path: "apps/gateway", name: "gateway" }, { path: "apps/billing", name: "billing" }],
+  });
+  loadStateMock.mockReturnValue({
+    last_run: {
+      timestamp: "2026-03-08T00:00:00.000Z",
+      repos: {
+        "apps/gateway": { commit: "gw-base" },
+        "apps/billing": { commit: "bill-base" },
+      },
+      skills_run: [],
+    },
+  });
+
+  const repoSkill = {
+    frontmatter: { name: "repo-skill", allowed_targets: ["dmdocs/a.md"], file_patterns: ["src/**"], scope: "repo" },
+    body: "# Repo",
+  };
+  const finalCrossSkill = {
+    frontmatter: { name: "root-index", allowed_targets: ["dmdocs/README.md"], final: true, scope: "cross_repo" },
+    body: "# Root Index",
+  };
+  loadAllSkillsMock.mockReturnValue([repoSkill, finalCrossSkill]);
+  matchSkillsMock.mockImplementation((skills) => {
+    const names = (skills as Array<{ frontmatter: { name: string } }>).map((skill) => skill.frontmatter.name);
+    return names.includes("repo-skill") ? [repoSkill] : [];
+  });
+
+  await program.parseAsync(["node", "docmaint", "status"], { from: "node" });
+
+  expect(console.log).toHaveBeenCalledWith("\nCross-repo:");
+  expect(console.log).toHaveBeenCalledWith("  Final skills ready: root-index");
+});
+
 test("status cross-repo section reports no changes when repos are up to date", async () => {
   const program = new Command();
   registerStatusCommand(program);

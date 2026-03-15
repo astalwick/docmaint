@@ -71,6 +71,9 @@ Its frontmatter defines the operational boundaries:
 - `allowed_targets`: which docs it may write
 - `output_mode`: whether it creates, patches, or does either
 - `file_patterns`: which source changes make it relevant on `update`
+- `after`: which helper skills should run immediately after this skill
+- `after_only`: marks a helper skill that is not part of the default skill list
+- `final`: marks a skill that runs once after the rest of the run finishes
 - `memory`: optional memory files to include in the prompt
 - `includes`: optional mixins to append
 
@@ -158,7 +161,8 @@ Documented variables are the public prompt contract for skills:
 - repo update: `{changed_files}`
 - cross-repo init: `{repos_in_scope}`
 - cross-repo update: `{changed_files_by_repo}`
-- after-pass: `{previous_skill_name}`, `{previous_skill_description}`, `{previous_skill_prompt}`, `{touched_files}`
+- after-pass: `{previous_skill_name}`, `{previous_skill_description}`, `{previous_skill_prompt}`
+- after-pass and final-pass: `{touched_files}`
 
 `docmaint` formats list-shaped values into readable bullets before substitution. If a documented variable is unavailable for a given run, it renders as `n/a`. Unknown variables are left alone so mistakes are visible in the prompt.
 

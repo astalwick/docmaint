@@ -160,6 +160,51 @@ test("plan --skill shows skills as unconditional without needing state", async (
   expect(console.log).not.toHaveBeenCalledWith(expect.stringContaining("No previous run found"));
 });
 
+test("plan shows final skills after matched repo skills", async () => {
+  const program = new Command();
+  registerPlanCommand(program);
+  loadAllSkillsMock.mockReturnValue([
+    {
+      frontmatter: { name: "skill-a", allowed_targets: ["dmdocs/overview.md"], file_patterns: ["src/**"], scope: "repo" },
+      body: "# Skill",
+    },
+    {
+      frontmatter: { name: "docs-index", allowed_targets: ["dmdocs/README.md"], final: true, scope: "repo" },
+      body: "# Index",
+    },
+  ]);
+  explainSkillMatchesMock.mockReturnValue([
+    {
+      skill: {
+        frontmatter: { name: "skill-a", allowed_targets: ["dmdocs/overview.md"] },
+        body: "# Skill",
+      },
+      matchedFiles: ["src/cli.ts"],
+      matchedPatterns: ["src/**"],
+    },
+  ]);
+
+  await program.parseAsync(["node", "docmaint", "plan"], { from: "node" });
+
+  expect(console.log).toHaveBeenCalledWith("  Final skills: docs-index");
+});
+
+test("plan --skill shows final skills separately", async () => {
+  const program = new Command();
+  registerPlanCommand(program);
+  loadStateMock.mockReturnValue(null);
+  loadAllSkillsMock.mockReturnValue([
+    {
+      frontmatter: { name: "docs-index", allowed_targets: ["dmdocs/README.md"], final: true, scope: "repo" },
+      body: "# Index",
+    },
+  ]);
+
+  await program.parseAsync(["node", "docmaint", "plan", "--skill", "docs-index"], { from: "node" });
+
+  expect(console.log).toHaveBeenCalledWith(expect.stringContaining("Final skills to run (via --skill): docs-index"));
+});
+
 test("plan --skill rejects unknown skill names", async () => {
   const program = new Command();
   registerPlanCommand(program);

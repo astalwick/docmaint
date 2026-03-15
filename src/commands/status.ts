@@ -56,15 +56,20 @@ export function registerStatusCommand(program: Command) {
       }
 
       const repoSkills = allSkills.filter((skill) => skill.frontmatter.scope !== "cross_repo");
+      const primaryRepoSkills = repoSkills.filter((skill) => !skill.frontmatter.final);
+      const finalRepoSkills = repoSkills.filter((skill) => skill.frontmatter.final);
       const isSingleRepo = repos_to_process.length === 1 && repos_to_process[0].path === ".";
       const crossRepoSkills = isSingleRepo
         ? []
         : allSkills.filter((skill) => skill.frontmatter.scope === "cross_repo");
+      const primaryCrossRepoSkills = crossRepoSkills.filter((skill) => !skill.frontmatter.final);
+      const finalCrossRepoSkills = crossRepoSkills.filter((skill) => skill.frontmatter.final);
 
       console.log(`Last run: ${state.last_run.timestamp}`);
       console.log(`Skills run: ${state.last_run.skills_run.join(", ")}`);
 
       const allChangedFiles: string[] = [];
+      let repoSkillsReady = false;
 
       for (const repo of repos_to_process) {
         const baselineInput = state.last_run.repos[repo.path]?.commit;
@@ -80,7 +85,7 @@ export function registerStatusCommand(program: Command) {
           const currentCommit = getCurrentCommit(repoPath);
           const changedFiles = getChangedFiles(repoPath, baselineCommit);
           allChangedFiles.push(...changedFiles);
-          const matchedSkills = matchSkills(repoSkills, changedFiles);
+          const matchedSkills = matchSkills(primaryRepoSkills, changedFiles);
           const ahead = countCommitsAhead(repoPath, baselineCommit, currentCommit);
 
           console.log(`\nRepo ${repo.path}:`);
@@ -99,7 +104,11 @@ export function registerStatusCommand(program: Command) {
             continue;
           }
 
+          repoSkillsReady = true;
           console.log(`  Skills ready: ${matchedSkills.map((skill) => skill.frontmatter.name).join(", ")}`);
+          if (finalRepoSkills.length > 0) {
+            console.log(`  Final skills ready: ${finalRepoSkills.map((skill) => skill.frontmatter.name).join(", ")}`);
+          }
         } catch {
           console.log(`\nRepo ${repo.path}: baseline commit ${baselineInput} is not available.`);
           process.exitCode = 1;
@@ -108,16 +117,23 @@ export function registerStatusCommand(program: Command) {
       }
 
       if (crossRepoSkills.length > 0) {
-        const matchedCrossRepo = matchSkills(crossRepoSkills, allChangedFiles);
+        const matchedCrossRepo = matchSkills(primaryCrossRepoSkills, allChangedFiles);
 
         console.log(`\nCross-repo:`);
 
         if (allChangedFiles.length === 0) {
           console.log("  No changed files across repos.");
         } else if (matchedCrossRepo.length === 0) {
-          console.log("  No cross-repo skills would run right now.");
+          if (finalCrossRepoSkills.length > 0 && repoSkillsReady) {
+            console.log(`  Final skills ready: ${finalCrossRepoSkills.map((skill) => skill.frontmatter.name).join(", ")}`);
+          } else {
+            console.log("  No cross-repo skills would run right now.");
+          }
         } else {
           console.log(`  Skills ready: ${matchedCrossRepo.map((skill) => skill.frontmatter.name).join(", ")}`);
+          if (finalCrossRepoSkills.length > 0) {
+            console.log(`  Final skills ready: ${finalCrossRepoSkills.map((skill) => skill.frontmatter.name).join(", ")}`);
+          }
         }
       }
     });

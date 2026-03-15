@@ -3,8 +3,14 @@ import fs from "node:fs";
 import path from "node:path";
 import { loadConfig } from "../config.js";
 import { loadAllSkills, matchSkills, projectSkillsDir } from "../skills.js";
-import { buildCrossRepoUpdatePrompt, buildUpdatePrompt, detectAgentBackend } from "../agent.js";
-import { runPass, runAfterPasses } from "../pass.js";
+import {
+  buildCrossRepoUpdatePrompt,
+  buildFinalCrossRepoPrompt,
+  buildFinalRepoPrompt,
+  buildUpdatePrompt,
+  detectAgentBackend,
+} from "../agent.js";
+import { diffSnapshots, runPass, runAfterPasses, snapshotDocsDir } from "../pass.js";
 import { loadState, writeState } from "../state.js";
 import { getChangedFiles, getCurrentCommit, resolveCommit } from "../git.js";
 
@@ -80,10 +86,14 @@ export function registerRunCommand(program: Command) {
       }
 
       const repoSkills = selectedSkills.filter((skill) => skill.frontmatter.scope !== "cross_repo");
+      const primaryRepoSkills = repoSkills.filter((skill) => !skill.frontmatter.final);
+      const finalRepoSkills = repoSkills.filter((skill) => skill.frontmatter.final);
       const isSingleRepo = repos_to_process.length === 1 && repos_to_process[0].path === ".";
       const crossRepoSkills = isSingleRepo
         ? []
         : selectedSkills.filter((skill) => skill.frontmatter.scope === "cross_repo");
+      const primaryCrossRepoSkills = crossRepoSkills.filter((skill) => !skill.frontmatter.final);
+      const finalCrossRepoSkills = crossRepoSkills.filter((skill) => skill.frontmatter.final);
 
       const configAgent = config.agent;
       const docsDir = opts.docsDir ?? config.docs_dir;
@@ -98,6 +108,17 @@ export function registerRunCommand(program: Command) {
       const changedFilesByRepo: Record<string, string[]> = {};
       const reposInScope: Array<{ name: string; path: string }> = [];
       const skillsSucceeded: string[] = [];
+      const repoFinalRuns: Array<{
+        repoPathKey: string;
+        repoName: string;
+        repoPath: string;
+        repoDocsDir: string;
+        workingDir: string;
+        beforeDocs: Map<string, string>;
+      }> = [];
+      const crossRepoBeforeDocs = finalCrossRepoSkills.length > 0
+        ? snapshotDocsDir(path.resolve(root, docsDir))
+        : new Map<string, string>();
 
       for (const repo of repos_to_process) {
         const repoPath = path.resolve(root, repo.path);
@@ -110,19 +131,25 @@ export function registerRunCommand(program: Command) {
           repos_to_process.length === 1 && repo.path === "."
             ? repoPath
             : root;
+        const resolvedDocsDir = path.resolve(root, repoDocsDir);
         const currentCommit = getCurrentCommit(repoPath);
         repos[repo.path] = { commit: currentCommit };
+        const beforeDocs = finalRepoSkills.length > 0
+          ? snapshotDocsDir(resolvedDocsDir)
+          : new Map<string, string>();
 
         // Determine changed files and which skills to run
         let changedFiles: string[] = [];
-        let skills: typeof repoSkills;
+        let skills: typeof primaryRepoSkills;
 
         if (isFullPass || explicitSkills) {
-          skills = repoSkills;
+          skills = primaryRepoSkills;
           const label = explicitSkills ? "selected via --skill" : "full pass";
           console.log(`\nRepo ${repo.path}:`);
           console.log(`  Docs dir: ${repoDocsDir}`);
-          console.log(`  Skills to run: ${skills.map((s) => s.frontmatter.name).join(", ")} (${label})`);
+          if (skills.length > 0) {
+            console.log(`  Skills to run: ${skills.map((s) => s.frontmatter.name).join(", ")} (${label})`);
+          }
           reposInScope.push({ name: repoName, path: repoPath });
         } else {
           const baselineInput = opts.since ?? state?.last_run.repos[repo.path]?.commit;
@@ -147,7 +174,7 @@ export function registerRunCommand(program: Command) {
               continue;
             }
 
-            skills = matchSkills(repoSkills, changedFiles);
+            skills = matchSkills(primaryRepoSkills, changedFiles);
             changedFilesByRepo[repoName] = changedFiles;
             reposInScope.push({ name: repoName, path: repoPath });
 
@@ -166,13 +193,23 @@ export function registerRunCommand(program: Command) {
           }
         }
 
+        if (finalRepoSkills.length > 0 && (isFullPass || explicitSkills || skills.length > 0)) {
+          repoFinalRuns.push({
+            repoPathKey: repo.path,
+            repoName,
+            repoPath,
+            repoDocsDir,
+            workingDir,
+            beforeDocs,
+          });
+        }
+
         for (const skill of skills) {
           const agent = opts.agent ?? skill.frontmatter.agent ?? configAgent;
           const model = opts.model ?? skill.frontmatter.model;
           const effort = opts.effort ?? skill.frontmatter.effort;
           console.log(`Running skill: ${skill.frontmatter.name}`);
           const prompt = buildUpdatePrompt(root, skill, repoName, repoPath, repoDocsDir, changedFiles);
-          const resolvedDocsDir = path.resolve(root, repoDocsDir);
           const result = await runPass({ prompt, workingDir, agent, model, effort, docsDir: resolvedDocsDir });
 
           if (result.exitCode !== 0) {
@@ -206,10 +243,10 @@ export function registerRunCommand(program: Command) {
       const allChangedFiles = Object.values(changedFilesByRepo).flat();
       const shouldRunCrossRepo = isFullPass || explicitSkills || allChangedFiles.length > 0;
 
-      if (crossRepoSkills.length > 0 && shouldRunCrossRepo) {
+      if (primaryCrossRepoSkills.length > 0 && shouldRunCrossRepo) {
         const crossSkills = (isFullPass || explicitSkills)
-          ? crossRepoSkills
-          : matchSkills(crossRepoSkills, allChangedFiles);
+          ? primaryCrossRepoSkills
+          : matchSkills(primaryCrossRepoSkills, allChangedFiles);
 
         if (crossSkills.length > 0) {
           console.log(`\nCross-repo docs: ${docsDir}`);
@@ -251,6 +288,130 @@ export function registerRunCommand(program: Command) {
                 cliEffort: opts.effort,
                 docsDir,
                 resolvedDocsDir,
+              });
+              if (afterOk) {
+                skillsSucceeded.push(skill.frontmatter.name);
+              } else {
+                hadSkillFailures = true;
+              }
+            }
+          }
+        }
+      }
+
+      for (const repoRun of repoFinalRuns) {
+        const afterDocs = snapshotDocsDir(path.resolve(root, repoRun.repoDocsDir));
+        const touchedFiles = diffSnapshots(repoRun.beforeDocs, afterDocs);
+
+        if (!explicitSkills && touchedFiles.length === 0) {
+          continue;
+        }
+
+        console.log(`\nRepo ${repoRun.repoPathKey}:`);
+        console.log(`  Final skills: ${finalRepoSkills.map((skill) => skill.frontmatter.name).join(", ")}`);
+
+        for (const skill of finalRepoSkills) {
+          const agent = opts.agent ?? skill.frontmatter.agent ?? configAgent;
+          const model = opts.model ?? skill.frontmatter.model;
+          const effort = opts.effort ?? skill.frontmatter.effort;
+          console.log(`Running final skill: ${skill.frontmatter.name}`);
+          const prompt = buildFinalRepoPrompt(
+            root,
+            skill,
+            repoRun.repoName,
+            repoRun.repoPath,
+            repoRun.repoDocsDir,
+            touchedFiles,
+          );
+          const result = await runPass({
+            prompt,
+            workingDir: repoRun.workingDir,
+            agent,
+            model,
+            effort,
+            docsDir: path.resolve(root, repoRun.repoDocsDir),
+          });
+
+          if (result.exitCode !== 0) {
+            console.error(`Final skill ${skill.frontmatter.name} failed (exit code ${result.exitCode})`);
+            hadSkillFailures = true;
+          } else {
+            const afterOk = await runAfterPasses({
+              root,
+              skill,
+              primaryPrompt: prompt,
+              touchedFiles: result.touchedFiles,
+              allSkills,
+              workingDir: repoRun.workingDir,
+              configAgent,
+              cliAgent: opts.agent,
+              cliModel: opts.model,
+              cliEffort: opts.effort,
+              docsDir: repoRun.repoDocsDir,
+              resolvedDocsDir: path.resolve(root, repoRun.repoDocsDir),
+            });
+            if (afterOk) {
+              skillsSucceeded.push(skill.frontmatter.name);
+            } else {
+              hadSkillFailures = true;
+            }
+          }
+        }
+      }
+
+      if (finalCrossRepoSkills.length > 0) {
+        const crossTouchedFiles = diffSnapshots(crossRepoBeforeDocs, snapshotDocsDir(path.resolve(root, docsDir)));
+
+        if (explicitSkills || isFullPass || crossTouchedFiles.length > 0) {
+          const crossRepoRepos = (isFullPass || explicitSkills)
+            ? repos_to_process.map((repo) => {
+                const repoPath = path.resolve(root, repo.path);
+                return { name: repo.name ?? path.basename(repoPath), path: repoPath };
+              })
+            : reposInScope;
+
+          console.log(`\nCross-repo docs: ${docsDir}`);
+          console.log(`  Final skills: ${finalCrossRepoSkills.map((skill) => skill.frontmatter.name).join(", ")}`);
+
+          for (const skill of finalCrossRepoSkills) {
+            const agent = opts.agent ?? skill.frontmatter.agent ?? configAgent;
+            const model = opts.model ?? skill.frontmatter.model;
+            const effort = opts.effort ?? skill.frontmatter.effort;
+            console.log(`Running final skill: ${skill.frontmatter.name}`);
+            const prompt = buildFinalCrossRepoPrompt(
+              root,
+              skill,
+              crossRepoRepos,
+              docsDir,
+              changedFilesByRepo,
+              crossTouchedFiles,
+            );
+            const result = await runPass({
+              prompt,
+              workingDir: root,
+              agent,
+              model,
+              effort,
+              docsDir: path.resolve(root, docsDir),
+            });
+
+            if (result.exitCode !== 0) {
+              console.error(`Final skill ${skill.frontmatter.name} failed (exit code ${result.exitCode})`);
+              hadSkillFailures = true;
+            } else {
+              const afterOk = await runAfterPasses({
+                root,
+                skill,
+                primaryPrompt: prompt,
+                touchedFiles: result.touchedFiles,
+                allSkills,
+                workingDir: root,
+                configAgent,
+                cliAgent: opts.agent,
+                cliModel: opts.model,
+                cliEffort: opts.effort,
+                docsDir,
+                resolvedDocsDir: path.resolve(root, docsDir),
               });
               if (afterOk) {
                 skillsSucceeded.push(skill.frontmatter.name);

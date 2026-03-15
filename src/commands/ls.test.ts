@@ -34,7 +34,7 @@ afterEach(() => {
 
 test("ls prints skills and mixins in separate sections", async () => {
   listSkillsMock.mockReturnValue([
-    { name: "architecture-overview", description: "Architecture doc." },
+    { name: "architecture-overview", description: "Architecture doc.", final: true },
   ]);
   listMixinsMock.mockReturnValue([
     { name: "coverage-discovery", description: "Track coverage." },
@@ -46,7 +46,7 @@ test("ls prints skills and mixins in separate sections", async () => {
   await program.parseAsync(["node", "docmaint", "ls"], { from: "node" });
 
   expect(console.log).toHaveBeenCalledWith("Skills:");
-  expect(console.log).toHaveBeenCalledWith(expect.stringContaining("architecture-overview"));
+  expect(console.log).toHaveBeenCalledWith(expect.stringContaining("[final]"));
   expect(console.log).toHaveBeenCalledWith("Mixins:");
   expect(console.log).toHaveBeenCalledWith(expect.stringContaining("coverage-discovery"));
 });

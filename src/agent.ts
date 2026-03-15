@@ -174,6 +174,38 @@ export function buildCrossRepoUpdatePrompt(
   });
 }
 
+export function buildFinalRepoPrompt(
+  root: string,
+  skill: Skill,
+  repoName: string,
+  repoPath: string,
+  docsDir: string,
+  touchedFiles: string[],
+): string {
+  return renderPrompt(root, skill, {
+    docs_dir: docsDir,
+    repo_name: repoName,
+    repo_path: repoPath,
+    touched_files: formatBulletList(touchedFiles),
+  });
+}
+
+export function buildFinalCrossRepoPrompt(
+  root: string,
+  skill: Skill,
+  repos: Array<{ name: string; path: string }>,
+  docsDir: string,
+  changedFilesByRepo: Record<string, string[]>,
+  touchedFiles: string[],
+): string {
+  return renderPrompt(root, skill, {
+    docs_dir: docsDir,
+    repos_in_scope: formatRepos(repos),
+    changed_files_by_repo: formatChangedFilesByRepo(repos, changedFilesByRepo),
+    touched_files: formatBulletList(touchedFiles),
+  });
+}
+
 export function detectAgentBackend(agent: string): AgentBackendName | null {
   const binaryName = path.basename(agent).toLowerCase();
   if (binaryName.includes("claude")) return "claude";

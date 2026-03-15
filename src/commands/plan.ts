@@ -68,10 +68,14 @@ export function registerPlanCommand(program: Command) {
       }
 
       const repoSkills = selectedSkills.filter((skill) => skill.frontmatter.scope !== "cross_repo");
+      const primaryRepoSkills = repoSkills.filter((skill) => !skill.frontmatter.final);
+      const finalRepoSkills = repoSkills.filter((skill) => skill.frontmatter.final);
       const isSingleRepo = repos_to_process.length === 1 && repos_to_process[0].path === ".";
       const crossRepoSkills = isSingleRepo
         ? []
         : selectedSkills.filter((skill) => skill.frontmatter.scope === "cross_repo");
+      const primaryCrossRepoSkills = crossRepoSkills.filter((skill) => !skill.frontmatter.final);
+      const finalCrossRepoSkills = crossRepoSkills.filter((skill) => skill.frontmatter.final);
 
       const docsDir = opts.docsDir ?? config.docs_dir;
 
@@ -89,21 +93,30 @@ export function registerPlanCommand(program: Command) {
 
           console.log(`\nRepo ${repo.path}:`);
           console.log(`  Docs dir: ${repoDocsDir}`);
-          if (repoSkills.length > 0) {
-            console.log(`  Skills to run (via --skill): ${repoSkills.map((s) => s.frontmatter.name).join(", ")}`);
+          if (primaryRepoSkills.length > 0) {
+            console.log(`  Skills to run (via --skill): ${primaryRepoSkills.map((s) => s.frontmatter.name).join(", ")}`);
+          }
+          if (finalRepoSkills.length > 0) {
+            console.log(`  Final skills to run (via --skill): ${finalRepoSkills.map((s) => s.frontmatter.name).join(", ")}`);
           }
         }
 
         if (crossRepoSkills.length > 0) {
           console.log(`\nCross-repo:`);
           console.log(`  Docs dir: ${docsDir}`);
-          console.log(`  Skills to run (via --skill): ${crossRepoSkills.map((s) => s.frontmatter.name).join(", ")}`);
+          if (primaryCrossRepoSkills.length > 0) {
+            console.log(`  Skills to run (via --skill): ${primaryCrossRepoSkills.map((s) => s.frontmatter.name).join(", ")}`);
+          }
+          if (finalCrossRepoSkills.length > 0) {
+            console.log(`  Final skills to run (via --skill): ${finalCrossRepoSkills.map((s) => s.frontmatter.name).join(", ")}`);
+          }
         }
         return;
       }
 
       // Normal incremental plan
       const allChangedFiles: string[] = [];
+      let repoDocsWouldChange = false;
 
       for (const repo of repos_to_process) {
         const baselineSource = opts.since ? "--since" : "state";
@@ -125,8 +138,8 @@ export function registerPlanCommand(program: Command) {
           const currentCommit = getCurrentCommit(repoPath);
           const changedFiles = getChangedFiles(repoPath, baselineCommit);
           allChangedFiles.push(...changedFiles);
-          const matchedSkills = explainSkillMatches(repoSkills, changedFiles);
-          const onDemandSkills = repoSkills.filter((skill) => !skill.frontmatter.file_patterns);
+          const matchedSkills = explainSkillMatches(primaryRepoSkills, changedFiles);
+          const onDemandSkills = primaryRepoSkills.filter((skill) => !skill.frontmatter.file_patterns);
 
           console.log(`\nRepo ${repo.path}:`);
           console.log(`  Baseline: ${baselineCommit} (${baselineSource})`);
@@ -166,6 +179,10 @@ export function registerPlanCommand(program: Command) {
             console.log(`      file_patterns: ${entry.matchedPatterns.join(", ")}`);
             console.log(`      targets: ${(entry.skill.frontmatter.allowed_targets ?? []).join(", ")}`);
           }
+          repoDocsWouldChange = true;
+          if (finalRepoSkills.length > 0) {
+            console.log(`  Final skills: ${finalRepoSkills.map((skill) => skill.frontmatter.name).join(", ")}`);
+          }
           if (onDemandSkills.length > 0) {
             console.log(
               `  On-demand only skills (no file_patterns): ${onDemandSkills.map((skill) => skill.frontmatter.name).join(", ")}`,
@@ -180,9 +197,9 @@ export function registerPlanCommand(program: Command) {
 
       if (crossRepoSkills.length > 0) {
         const matchedCrossRepo = allChangedFiles.length > 0
-          ? explainSkillMatches(crossRepoSkills, allChangedFiles)
+          ? explainSkillMatches(primaryCrossRepoSkills, allChangedFiles)
           : [];
-        const onDemandCrossRepo = crossRepoSkills.filter((skill) => !skill.frontmatter.file_patterns);
+        const onDemandCrossRepo = primaryCrossRepoSkills.filter((skill) => !skill.frontmatter.file_patterns);
 
         console.log(`\nCross-repo:`);
         console.log(`  Docs dir: ${docsDir}`);
@@ -206,6 +223,9 @@ export function registerPlanCommand(program: Command) {
               console.log(`      file_patterns: ${entry.matchedPatterns.join(", ")}`);
               console.log(`      targets: ${(entry.skill.frontmatter.allowed_targets ?? []).join(", ")}`);
             }
+          }
+          if (finalCrossRepoSkills.length > 0 && (repoDocsWouldChange || matchedCrossRepo.length > 0)) {
+            console.log(`  Final skills: ${finalCrossRepoSkills.map((skill) => skill.frontmatter.name).join(", ")}`);
           }
           if (onDemandCrossRepo.length > 0) {
             console.log(

@@ -9,10 +9,37 @@ const loadAllSkillsMock = jest.fn();
 const matchSkillsMock = jest.fn();
 const projectSkillsDirMock = jest.fn();
 const buildCrossRepoUpdatePromptMock = jest.fn();
+const buildFinalCrossRepoPromptMock = jest.fn();
+const buildFinalRepoPromptMock = jest.fn();
 const buildUpdatePromptMock = jest.fn();
 const detectAgentBackendMock = jest.fn();
 const runPassMock = jest.fn();
 const runAfterPassesMock = jest.fn();
+function snapshotDocsDirMock(dir: string) {
+  const result = new Map<string, string>();
+  if (!fs.existsSync(dir)) return result;
+
+  function walk(current: string) {
+    for (const entry of fs.readdirSync(current, { withFileTypes: true })) {
+      const full = path.join(current, entry.name);
+      if (entry.isDirectory()) {
+        walk(full);
+      } else if (entry.name.endsWith(".md")) {
+        result.set(path.relative(dir, full), fs.readFileSync(full, "utf-8"));
+      }
+    }
+  }
+
+  walk(dir);
+  return result;
+}
+function diffSnapshotsMock(before: Map<string, string>, after: Map<string, string>) {
+  const touched: string[] = [];
+  for (const [file, content] of after) {
+    if (!before.has(file) || before.get(file) !== content) touched.push(file);
+  }
+  return touched;
+}
 const loadStateMock = jest.fn();
 const writeStateMock = jest.fn();
 const getChangedFilesMock = jest.fn();
@@ -34,13 +61,17 @@ mockModule("../skills.js", () => ({
 
 mockModule("../agent.js", () => ({
   buildCrossRepoUpdatePrompt: buildCrossRepoUpdatePromptMock,
+  buildFinalCrossRepoPrompt: buildFinalCrossRepoPromptMock,
+  buildFinalRepoPrompt: buildFinalRepoPromptMock,
   buildUpdatePrompt: buildUpdatePromptMock,
   detectAgentBackend: detectAgentBackendMock,
 }));
 
 mockModule("../pass.js", () => ({
+  diffSnapshots: diffSnapshotsMock,
   runPass: runPassMock,
   runAfterPasses: runAfterPassesMock,
+  snapshotDocsDir: snapshotDocsDirMock,
 }));
 
 mockModule("../state.js", () => ({
@@ -94,6 +125,8 @@ beforeEach(() => {
     },
   ]);
   buildCrossRepoUpdatePromptMock.mockReturnValue("cross-repo-prompt");
+  buildFinalCrossRepoPromptMock.mockReturnValue("cross-final-prompt");
+  buildFinalRepoPromptMock.mockReturnValue("final-prompt");
   buildUpdatePromptMock.mockReturnValue("prompt");
   detectAgentBackendMock.mockReturnValue("codex");
   runPassMock.mockImplementation(async () => ({ exitCode: 0, touchedFiles: [] }));
@@ -364,6 +397,88 @@ test("run excludes after_only skills from default run but includes them with --s
     expect.any(String),
     expect.any(Array),
   );
+});
+
+test("run executes final skills after repo skills", async () => {
+  loadAllSkillsMock.mockReturnValue([
+    {
+      frontmatter: { name: "arch", description: "Architecture", scope: "repo" },
+      body: "# Arch",
+    },
+    {
+      frontmatter: { name: "docs-index", description: "Docs index", final: true, scope: "repo" },
+      body: "# Index",
+    },
+  ]);
+  matchSkillsMock.mockImplementation((skills) => skills);
+  runPassMock.mockImplementation(async (args: unknown) => {
+    const { prompt, docsDir } = args as { prompt: string; docsDir: string };
+    fs.mkdirSync(docsDir, { recursive: true });
+    if (prompt === "prompt") {
+      fs.writeFileSync(path.join(docsDir, "overview.md"), "overview");
+      return { exitCode: 0, touchedFiles: ["overview.md"] };
+    }
+
+    fs.writeFileSync(path.join(docsDir, "README.md"), "index");
+    return { exitCode: 0, touchedFiles: ["README.md"] };
+  });
+
+  const program = new Command();
+  registerRunCommand(program);
+
+  await program.parseAsync(["node", "docmaint", "run"], { from: "node" });
+
+  expect(buildUpdatePromptMock).toHaveBeenCalledWith(
+    root,
+    expect.objectContaining({ body: "# Arch" }),
+    expect.any(String),
+    expect.any(String),
+    expect.any(String),
+    expect.any(Array),
+  );
+  expect(buildFinalRepoPromptMock).toHaveBeenCalledWith(
+    root,
+    expect.objectContaining({ body: "# Index" }),
+    expect.any(String),
+    expect.any(String),
+    expect.any(String),
+    ["overview.md"],
+  );
+  expect(runPassMock).toHaveBeenNthCalledWith(1, expect.objectContaining({ prompt: "prompt" }));
+  expect(runPassMock).toHaveBeenNthCalledWith(2, expect.objectContaining({ prompt: "final-prompt" }));
+  // runAfterPasses should be called for both primary and final skills
+  expect(runAfterPassesMock).toHaveBeenCalledTimes(2);
+  expect(runAfterPassesMock).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      skill: expect.objectContaining({ body: "# Index" }),
+      touchedFiles: ["README.md"],
+    }),
+  );
+  expect(writeStateMock).toHaveBeenCalledWith(
+    root,
+    expect.objectContaining({
+      last_run: expect.objectContaining({ skills_run: ["arch", "docs-index"] }),
+    }),
+  );
+});
+
+test("run includes final skills with --skill", async () => {
+  loadAllSkillsMock.mockReturnValue([
+    {
+      frontmatter: { name: "docs-index", description: "Docs index", final: true, scope: "repo" },
+      body: "# Index",
+    },
+  ]);
+  matchSkillsMock.mockImplementation((skills) => skills);
+
+  const program = new Command();
+  registerRunCommand(program);
+
+  await program.parseAsync(["node", "docmaint", "run", "--skill", "docs-index"], { from: "node" });
+
+  expect(buildUpdatePromptMock).not.toHaveBeenCalled();
+  expect(buildFinalRepoPromptMock).toHaveBeenCalledTimes(1);
+  expect(runPassMock).toHaveBeenCalledWith(expect.objectContaining({ prompt: "final-prompt" }));
 });
 
 test("run --repo preserves state for repos outside the filter", async () => {

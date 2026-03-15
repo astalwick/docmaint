@@ -110,7 +110,7 @@ test("loadSkill works with only name and description", () => {
   fs.rmSync(tmp, { recursive: true });
 });
 
-test("loadSkill parses after and after_only fields", () => {
+test("loadSkill parses after, after_only, and final fields", () => {
   const tmp = makeTmpDir();
   writeSkill(
     tmp,
@@ -124,6 +124,12 @@ test("loadSkill parses after and after_only fields", () => {
     "name: after-only\ndescription: After only.\nafter_only: true",
     "body",
   );
+  writeSkill(
+    tmp,
+    "final-skill",
+    "name: final-skill\ndescription: Final skill.\nfinal: true",
+    "body",
+  );
 
   const withAfter = loadSkill(path.join(tmp, "with-after"));
   expect(withAfter.frontmatter.after).toEqual(["review", "cross-link"]);
@@ -131,6 +137,9 @@ test("loadSkill parses after and after_only fields", () => {
 
   const afterOnly = loadSkill(path.join(tmp, "after-only"));
   expect(afterOnly.frontmatter.after_only).toBe(true);
+
+  const finalSkill = loadSkill(path.join(tmp, "final-skill"));
+  expect(finalSkill.frontmatter.final).toBe(true);
 
   fs.rmSync(tmp, { recursive: true });
 });
