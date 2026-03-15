@@ -2,14 +2,14 @@
 name: docs-index
 description: Generate a table of contents and reading guide for the docs directory.
 allowed_targets:
-  - 'dmdocs/README.md'
+  - 'dmdocs/CONTENTS.md'
 output_mode: patch_or_create
 final: true
 ---
 
 # Purpose
 
-Produce a short README.md that serves as a table of contents and reading guide for the generated documentation.
+Produce a short CONTENTS.md that serves as a table of contents and reading guide for the generated documentation.
 
 Run context:
 
@@ -21,7 +21,7 @@ The files that were just created or updated:
 
 # What to produce
 
-Write a single `README.md` at the root of the docs directory. It should contain:
+Write a single `CONTENTS.md` at the root of the docs directory. It should contain:
 
 - A one-sentence description of what these docs cover
 - A **suggested reading order** for someone new to the repo (start with overview, then architecture, etc.)
@@ -36,5 +36,5 @@ Write a single `README.md` at the root of the docs directory. It should contain:
 
 # Editing constraints
 
-- Only write `README.md` at the root of the configured docs directory.
+- Only write `CONTENTS.md` at the root of the configured docs directory.
 - On update, regenerate the table of contents from the current docs directory contents.

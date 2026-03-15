@@ -155,7 +155,7 @@ test("status shows final repo skills when repo skills are ready", async () => {
     body: "# Repo",
   };
   const finalSkill = {
-    frontmatter: { name: "docs-index", allowed_targets: ["dmdocs/README.md"], final: true, scope: "repo" },
+    frontmatter: { name: "docs-index", allowed_targets: ["dmdocs/CONTENTS.md"], final: true, scope: "repo" },
     body: "# Index",
   };
   loadAllSkillsMock.mockReturnValue([repoSkill, finalSkill]);

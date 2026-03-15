@@ -169,7 +169,7 @@ test("plan shows final skills after matched repo skills", async () => {
       body: "# Skill",
     },
     {
-      frontmatter: { name: "docs-index", allowed_targets: ["dmdocs/README.md"], final: true, scope: "repo" },
+      frontmatter: { name: "docs-index", allowed_targets: ["dmdocs/CONTENTS.md"], final: true, scope: "repo" },
       body: "# Index",
     },
   ]);
@@ -195,7 +195,7 @@ test("plan --skill shows final skills separately", async () => {
   loadStateMock.mockReturnValue(null);
   loadAllSkillsMock.mockReturnValue([
     {
-      frontmatter: { name: "docs-index", allowed_targets: ["dmdocs/README.md"], final: true, scope: "repo" },
+      frontmatter: { name: "docs-index", allowed_targets: ["dmdocs/CONTENTS.md"], final: true, scope: "repo" },
       body: "# Index",
     },
   ]);

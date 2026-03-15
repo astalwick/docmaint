@@ -419,8 +419,8 @@ test("run executes final skills after repo skills", async () => {
       return { exitCode: 0, touchedFiles: ["overview.md"] };
     }
 
-    fs.writeFileSync(path.join(docsDir, "README.md"), "index");
-    return { exitCode: 0, touchedFiles: ["README.md"] };
+    fs.writeFileSync(path.join(docsDir, "CONTENTS.md"), "index");
+    return { exitCode: 0, touchedFiles: ["CONTENTS.md"] };
   });
 
   const program = new Command();
@@ -451,7 +451,7 @@ test("run executes final skills after repo skills", async () => {
   expect(runAfterPassesMock).toHaveBeenLastCalledWith(
     expect.objectContaining({
       skill: expect.objectContaining({ body: "# Index" }),
-      touchedFiles: ["README.md"],
+      touchedFiles: ["CONTENTS.md"],
     }),
   );
   expect(writeStateMock).toHaveBeenCalledWith(
