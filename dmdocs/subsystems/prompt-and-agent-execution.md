@@ -29,6 +29,7 @@ Within `src/agent.ts`, the prompt builders stay shallow:
 
 - `buildUpdatePrompt()` fills repo-scoped variables for the main `run` path.
 - `buildCrossRepoUpdatePrompt()` fills cross-repo variables for aggregated runs.
+- `buildFinalRepoPrompt()` and `buildFinalCrossRepoPrompt()` fill the `{touched_files}` variable for final-pass skills that run at the end of a scope, seeing which Markdown files earlier skills produced.
 - `buildPrompt()` and `buildCrossRepoPrompt()` keep the same variable-shaping model available for non-update callers.
 - `renderPrompt()` prepends the global docs-directory write constraint.
 - `buildSkillInstructions()` expands memory files and included mixins into the skill body.
@@ -50,7 +51,7 @@ The point is not abstraction for its own sake. It is to keep the variable-shapin
 Two design choices matter here:
 
 - memory stays opaque text, so the CLI does not own a schema for every prompt-side fact
-- template substitution is limited to a documented set of variables, which keeps prompts stable and makes accidental placeholder collisions less likely
+- template substitution is limited to a documented set of variables (`docs_dir`, `repo_name`, `repo_path`, `changed_files`, `repos_in_scope`, `changed_files_by_repo`, `previous_skill_name`, `previous_skill_description`, `previous_skill_prompt`, `touched_files`), which keeps prompts stable and makes accidental placeholder collisions less likely
 
 ### Backend selection and execution
 
@@ -59,6 +60,7 @@ Two design choices matter here:
 Each backend adapter handles its own CLI arguments and stream format, but both present the same high-level behavior to the rest of the app:
 
 - spawn the child process in the selected working directory
+- pass through optional `model` and `effort` overrides when provided (Claude supports both; Codex supports `model` only)
 - parse JSONL output with `stream-json`
 - collapse noisy tool events into short progress lines
 - print the final agent message

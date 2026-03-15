@@ -16,7 +16,8 @@ Its job is coordination, not policy. The command modules keep the control flow v
 - [`../../src/commands/plan.ts`](../../src/commands/plan.ts) previews what `run` would do, including matched files and skills.
 - [`../../src/commands/status.ts`](../../src/commands/status.ts) reports the current baseline and which skills are ready now.
 - [`../../src/commands/add-repo.ts`](../../src/commands/add-repo.ts) and [`../../src/commands/remove-repo.ts`](../../src/commands/remove-repo.ts) manage multi-repo config membership.
-- [`../../src/commands/ls.ts`](../../src/commands/ls.ts) and [`../../src/commands/refresh-skills.ts`](../../src/commands/refresh-skills.ts) cover workflow inspection and built-in skill refresh.
+- [`../../src/commands/ls.ts`](../../src/commands/ls.ts) lists skills (with `[after-only]` and `[final]` tags) and mixins.
+- [`../../src/commands/refresh-skills.ts`](../../src/commands/refresh-skills.ts) copies built-in skills and mixins into `.docmaint/`, with `--replace` to overwrite existing repo-local copies.
 
 ## Structure
 
@@ -28,7 +29,7 @@ The command files are split by user intent rather than by backend concern:
 - `run` owns the actual execution lifecycle, whether that means first-run generation, `--all`, `--skill`, or normal incremental selection.
 - `plan` and `status` reuse the same repo filtering and baseline logic for read-only inspection.
 - `add-repo` and `remove-repo` keep config edits explicit instead of overloading `init` with reconfiguration behavior.
-- `ls` and `refresh-skills` support the repo-local workflow model without inventing a separate admin layer.
+- `ls` and `refresh-skills` support the repo-local workflow model without inventing a separate admin layer. `refresh-skills` handles both skills and mixins in a single command.
 
 That split matches how users think about the tool. A developer can usually open one command file and understand the entire lifecycle for that CLI entry point.
 
@@ -61,7 +62,7 @@ The important design choice is separating scaffolding from execution. `init` is 
 - chooses a per-repo docs target and, in multi-repo mode, keeps the process working directory at the config root so the agent can still see `.docmaint/` and sibling repos
 - runs the selected skills and any follow-up `after` skills
 - runs cross-repo skills against the aggregated change set
-- writes a fresh state snapshot at the end, with per-repo commits and `skills_run` listing the primary skills whose main pass and any declared `after` passes completed successfully
+- writes a fresh state snapshot at the end, with per-repo commits and `skills_run` listing all skills (primary and final) whose main pass and any declared `after` passes completed successfully
 
 Two command-level decisions matter here. First, `run` records each repo's current commit before skill execution starts, so the next baseline reflects what the command observed rather than any later repository edits. Second, cross-repo work is not a separate mode; it is a second phase of the same run that reuses the aggregated change set from the repo loop.
 

@@ -4,7 +4,7 @@
 
 `docmaint` is a TypeScript CLI for keeping repository documentation current with help from an external agent CLI. It stores repo-local configuration in `.docmaint/`, decides which documentation skills apply from git changes, builds a prompt from skills, mixins, and memory files, then runs an installed `claude` or `codex` executable to edit Markdown under the configured docs directory.
 
-The core loop is small: `init` bootstraps `.docmaint/` and runs an initial pass, `status` and `diff` show what would happen from the last recorded commit, and `update` reruns only the skills whose `file_patterns` match changed files. See [architecture.md](architecture.md) for the fuller component breakdown.
+The core loop is small: `init` bootstraps `.docmaint/` with config, skills, mixins, and a memory directory, then `run` generates or incrementally updates documentation. `plan` and `status` show what would happen without invoking an agent. See [architecture.md](architecture.md) for the fuller component breakdown.
 
 ## Stack
 
@@ -19,11 +19,11 @@ The core loop is small: `init` bootstraps `.docmaint/` and runs an initial pass,
 ## Project structure
 
 - [`src/`](../src) is the runtime code.
-- [`src/commands/`](../src/commands) holds the CLI entry points: `init`, `update`, `diff`, `status`, `ls`, and `refresh-skills`.
+- [`src/commands/`](../src/commands) holds the CLI entry points: `init`, `run`, `plan`, `status`, `ls`, `add-repo`, `remove-repo`, and `refresh-skills`.
 - [`skills/`](../skills) holds the built-in documentation workflows shipped with the tool.
 - [`mixins/`](../mixins) holds reusable instruction fragments that skills can include.
 - [`.docmaint/`](../.docmaint) is the repo-local working area that `init` creates: `config.yaml`, `state.yaml`, copied skills and mixins, and `memory/`.
-- [`dmdocs/`](.) is the maintained docs output for this repo.
+- [`dmdocs/`](.) is the maintained docs output for this repo, with [`patterns/`](patterns) and [`subsystems/`](subsystems) subdirectories for deeper reference material.
 - [`dist/`](../dist) is generated build output from `npm run build`.
 - [`docs/`](../docs) is product notes and planning material, not the main runtime path.
 
@@ -57,18 +57,18 @@ If you want to run `docmaint` against a repo, make sure `git` and either `claude
    npm run dev -- init
    ```
 
-`init` creates `.docmaint/config.yaml` if needed, copies built-in skills and mixins into `.docmaint/`, creates `.docmaint/memory/`, runs the initial documentation pass, and records the current git commit in `.docmaint/state.yaml`.
+`init` creates `.docmaint/config.yaml` if needed, copies built-in skills and mixins into `.docmaint/`, and creates `.docmaint/memory/`.
 
 After setup, the normal loop is:
 
 ```sh
 npm run dev -- ls
 npm run dev -- status
-npm run dev -- diff
-npm run dev -- update
+npm run dev -- plan
+npm run dev -- run
 ```
 
-`ls`, `status`, and `diff` are useful when you want to inspect skill selection without invoking the agent. `refresh-skills` copies in any newly added built-in skills without overwriting repo-local edits.
+`ls`, `status`, and `plan` are useful when you want to inspect skill selection without invoking the agent. `refresh-skills` copies in any newly added built-in skills without overwriting repo-local edits.
 
 You can also run the built CLI directly after `npm run build`:
 
@@ -94,7 +94,8 @@ npm run build
 
 - [`src/cli.ts`](../src/cli.ts) wires up the CLI surface.
 - [`src/commands/init.ts`](../src/commands/init.ts) shows the first-run bootstrap flow.
-- [`src/commands/update.ts`](../src/commands/update.ts) is the main incremental docs path.
+- [`src/commands/run.ts`](../src/commands/run.ts) is the main execution path for generating and updating docs.
 - [`src/agent.ts`](../src/agent.ts) renders prompts and invokes the external agent backend.
+- [`src/pass.ts`](../src/pass.ts) snapshots the docs directory before and after a run, diffs the results, and drives `after` passes.
 - [`src/skills.ts`](../src/skills.ts) and [`src/mixins.ts`](../src/mixins.ts) load and match skill definitions.
 - [`src/config.ts`](../src/config.ts), [`src/state.ts`](../src/state.ts), and [`src/git.ts`](../src/git.ts) define the repo-local config, run state, and git integration.

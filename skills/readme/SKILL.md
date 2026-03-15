@@ -5,7 +5,7 @@ allowed_targets:
   - 'dmdocs/README.md'
 output_mode: patch_or_create
 file_patterns:
-  - '*'
+  - '**'
 includes:
   - docs-awareness
 after:

@@ -33,7 +33,7 @@ The key frontmatter fields divide responsibility cleanly:
 - `name` and `description` are the only hard-required identity fields.
 - `file_patterns` and `scope` are selection metadata used by commands. `scope` defaults to `repo` when omitted.
 - `includes` and `memory` are prompt-expansion metadata used by the agent layer.
-- `after` and `after_only` are pass orchestration metadata shared between the command and pass layers.
+- `after`, `after_only`, and `final` are pass orchestration metadata shared between the command and pass layers. `final` defers a skill to the end of its scope so it can see all Markdown files touched by earlier skills rather than just one primary skill's output.
 - `allowed_targets` and `output_mode` are documentation instructions for the agent, not hard runtime enforcement.
 
 That split is why the same `Skill` object can flow through multiple subsystems without a separate translation step.
@@ -56,22 +56,24 @@ This keeps skill selection deliberately simple:
 - skills with no `file_patterns` are treated as on-demand only and only run through `--skill`
 - commands can choose either a boolean match view or a richer explanation view
 
-That makes `run`, `status`, and `plan` consistent with each other while keeping the matching rules easy to reason about from the `SKILL.md` frontmatter alone. The registry layer does not hide `after_only` skills or apply any other policy beyond matching; callers decide whether those skills belong in a given command path.
+That makes `run`, `status`, and `plan` consistent with each other while keeping the matching rules easy to reason about from the `SKILL.md` frontmatter alone. The registry layer does not hide `after_only` or `final` skills or apply any other policy beyond matching; callers decide whether those skills belong in a given command path.
 
 ### Copying built-ins into repo-local storage
 
 `copyBuiltinSkills()` and `copyBuiltinMixins()` in [`../../src/skills.ts`](../../src/skills.ts) and [`../../src/mixins.ts`](../../src/mixins.ts) backfill missing built-in definitions without overwriting existing repo-local directories.
 
-That non-destructive copy behavior is the core boundary of this subsystem. Built-ins act as defaults and upgrade seeds; `.docmaint/skills` and `.docmaint/mixins` act as the editable runtime registry. [`refresh-skills`](../../src/commands/refresh-skills.ts) adds one extra knob by letting users replace existing repo-local skills with the packaged versions, but mixins still only get the non-destructive copy path during `init`.
+That non-destructive copy behavior is the core boundary of this subsystem. Built-ins act as defaults and upgrade seeds; `.docmaint/skills` and `.docmaint/mixins` act as the editable runtime registry. [`refresh-skills`](../../src/commands/refresh-skills.ts) handles both skills and mixins: it adds missing built-ins non-destructively by default and, with `--replace`, overwrites existing repo-local copies with the packaged versions.
 
 ## Dependencies and boundaries
 
-This subsystem depends on:
+This subsystem has no runtime imports from other project modules. `skills.ts` and `mixins.ts` only use `fs`, `path`, `js-yaml`, and `picomatch`.
 
-- [`../../src/config.ts`](../../src/config.ts) only indirectly, through commands that decide where the repo root is
-- [`../../src/agent.ts`](../../src/agent.ts), which reads `includes` and `memory` when building prompts
-- [`../../src/pass.ts`](../../src/pass.ts) and the command layer, which interpret `after` and `after_only`
+The rest of the codebase depends on this registry:
+
+- [`../../src/agent.ts`](../../src/agent.ts) reads `includes` and `memory` when building prompts
+- [`../../src/pass.ts`](../../src/pass.ts) and the command layer interpret `after`, `after_only`, and `final`
+- commands use `loadAllSkills()`, `matchSkills()`, `copyBuiltinSkills()`, and the corresponding mixin functions
 
 This subsystem does not know about git baselines, docs snapshots, or child processes. Its job stops at "what workflows exist and what metadata do they declare?"
 
-The rest of the codebase depends on this registry as the contract for documentation behavior. If a change affects how workflows are expressed, copied, or matched, it belongs here. If it affects when commands call those workflows or how prompts are executed, it belongs in the adjacent orchestration or execution subsystems.
+If a change affects how workflows are expressed, copied, or matched, it belongs here. If it affects when commands call those workflows or how prompts are executed, it belongs in the adjacent orchestration or execution subsystems.

@@ -45,6 +45,7 @@ Several frontmatter fields in `SkillFrontmatter` from [src/skills.ts](../../src/
 - `file_patterns` makes a skill eligible for incremental matching through `matchSkills()` and `explainSkillMatches()`.
 - missing `file_patterns` makes the skill effectively on-demand during incremental planning. `registerPlanCommand()` prints these as "On-demand only skills".
 - `after_only` keeps a skill out of the default `run` selection. `registerRunCommand()` includes those skills only when explicitly named, and `registerLsCommand()` in [src/commands/ls.ts](../../src/commands/ls.ts) labels them as `[after-only]`. `registerPlanCommand()` does not apply that filter in its normal incremental view, so its output is slightly broader than what `run` would execute by default.
+- `final` defers a skill to run after all other skills in its scope have completed. All three commands (`run`, `plan`, `status`) split skills into primary and final sets. `registerLsCommand()` labels these as `[final]`.
 - `after` defines post-pass follow-up work through `runAfterPasses()` in [src/pass.ts](../../src/pass.ts).
 
 The registry layer is lightweight, but the metadata is still treated as real command policy.
@@ -59,6 +60,24 @@ Two recurring rules make that work:
 - In multi-repo mode, repo-scoped docs use `path.join(docsDir, repoName)`, while cross-repo work uses the shared `docsDir` root.
 
 That first rule is deliberately narrow. A config with one non-root repo path still goes through the multi-repo-style branching. Together, these rules keep the root-repo case simple while letting the same code scale to named repo lists.
+
+## Skills execute in a primary-then-final order
+
+All primary skills run before any final skills. The execution order in `registerRunCommand()` is:
+
+1. primary repo-scoped skills (per repo)
+2. primary cross-repo skills
+3. final repo-scoped skills (per repo)
+4. final cross-repo skills
+
+Final skills only run when there is actual work to do — `registerRunCommand()` gates them on whether a full pass, explicit skill selection, or incremental matches triggered earlier. `registerPlanCommand()` and `registerStatusCommand()` follow the same four-way split for display purposes.
+
+This ordering is implemented by filtering skills into four groups early in each command:
+
+- `primaryRepoSkills` / `finalRepoSkills`
+- `primaryCrossRepoSkills` / `finalCrossRepoSkills`
+
+That split is duplicated across `run`, `plan`, and `status`, consistent with the codebase's preference for readable repetition over a shared execution engine.
 
 ## Overrides follow a small, repeated precedence order
 

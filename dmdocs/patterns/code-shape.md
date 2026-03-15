@@ -29,7 +29,7 @@ The command files are intentionally explicit. `registerRunCommand()` in [src/com
 
 Helpers exist, but they usually wrap one concrete job:
 
-- `buildUpdatePrompt()`, `buildCrossRepoUpdatePrompt()`, and `buildPostPassPrompt()` in [src/agent.ts](../../src/agent.ts) and [src/pass.ts](../../src/pass.ts) each build one concrete prompt shape on top of `renderPrompt()`.
+- The prompt builders in [src/agent.ts](../../src/agent.ts) and [src/pass.ts](../../src/pass.ts) each build one concrete prompt shape on top of `renderPrompt()`. They follow a `build[Context][Scope]Prompt` naming pattern: `buildUpdatePrompt()`, `buildCrossRepoUpdatePrompt()`, `buildFinalRepoPrompt()`, `buildFinalCrossRepoPrompt()`, and `buildPostPassPrompt()`.
 - `snapshotDocsDir()` and `diffSnapshots()` in [src/pass.ts](../../src/pass.ts) only detect touched Markdown files.
 - `matchSkills()` and `explainSkillMatches()` in [src/skills.ts](../../src/skills.ts) only answer "which skills match these files?" and, for `explainSkillMatches()`, "why?"
 

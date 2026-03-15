@@ -52,16 +52,21 @@ The workflow registry is split between built-in defaults and repo-local runtime 
 Skills are the main unit of documentation work. Their frontmatter mixes two kinds of metadata:
 
 - selection metadata such as `scope` and `file_patterns`
-- execution and prompt metadata such as `includes`, `memory`, `after`, `agent`, `model`, and `effort`
+- execution and prompt metadata such as `includes`, `memory`, `after`, `after_only`, `final`, `agent`, `model`, and `effort`
 
 That split is important to the architecture. Commands care about whether a skill should run, while the execution layer cares about what context the skill expands into. The registry layer itself does not know about git baselines or child processes.
+
+Two flags affect when a skill participates in the run:
+
+- `after_only` removes a skill from primary selection so it only runs as a post-pass triggered by another skill's `after` list.
+- `final` defers a skill to the end of its scope (repo or cross-repo). Final skills see the list of all Markdown files touched by earlier skills in the same scope, rather than just the output of one primary skill.
 
 ### Prompt and agent execution
 
 [`src/agent.ts`](../src/agent.ts) and [`src/pass.ts`](../src/pass.ts) turn a selected skill into an observed run.
 
-- [`src/agent.ts`](../src/agent.ts) renders the final prompt, prepends the docs-directory write constraint, expands included mixins and memory files, fills documented template variables, detects the backend from the configured executable name, and invokes either Claude or Codex through their JSON streaming interfaces.
-- [`src/pass.ts`](../src/pass.ts) snapshots the docs directory before and after the run, computes which Markdown files changed, and uses that touched-file list to run any `after` skills as post-passes.
+- [`src/agent.ts`](../src/agent.ts) renders the final prompt, prepends the docs-directory write constraint, expands included mixins and memory files, fills documented template variables, and detects the backend from the configured executable name. It provides prompt builders for each execution context: single-repo (`buildUpdatePrompt`), cross-repo (`buildCrossRepoUpdatePrompt`), and final-pass variants (`buildFinalRepoPrompt`, `buildFinalCrossRepoPrompt`) that inject `{touched_files}` instead of `{changed_files}`. The invocation layer spawns `claude` or `codex` as a child process and parses their JSON streaming output.
+- [`src/pass.ts`](../src/pass.ts) snapshots the docs directory before and after the run, computes which Markdown files changed, and uses that touched-file list to run any `after` skills as post-passes. The snapshot-diff cycle (`snapshotDocsDir` → `invokeAgent` → `diffSnapshots`) is the core mechanism for detecting what a skill produced.
 
 This keeps prompt shaping separate from run lifecycle. Commands decide that a skill should run; the execution layer decides what the agent sees and how doc changes are detected.
 
@@ -73,10 +78,11 @@ The dependency direction is mostly one-way:
 2. The command filters repos by `--repo`, then derives a docs target for each repo from `docs_dir` and the repo name.
 3. For incremental planning or execution, the command asks [`src/git.ts`](../src/git.ts) to resolve the baseline commit from `.docmaint/state.yaml` or `--since`, then collect changed files.
 4. The command uses `matchSkills()` or `explainSkillMatches()` in [`src/skills.ts`](../src/skills.ts) to decide which skills are relevant. `--skill` bypasses changed-file matching and treats the named skills as unconditional.
-5. For each selected skill, the command asks [`src/agent.ts`](../src/agent.ts) to render a prompt with repo metadata, changed files, included mixins, and memory text.
+5. For each selected primary skill, the command asks [`src/agent.ts`](../src/agent.ts) to render a prompt with repo metadata, changed files, included mixins, and memory text.
 6. [`src/pass.ts`](../src/pass.ts) invokes the external agent, compares docs-directory snapshots, and returns the touched Markdown files.
-7. If the skill declares `after` passes and the primary pass touched Markdown, [`runAfterPasses()` in `src/pass.ts`](../src/pass.ts) reuses the same execution path with post-pass context.
-8. At the end of `run`, [`src/state.ts`](../src/state.ts) writes the new timestamp, per-repo commit map, and the list of primary skills whose full pass completed successfully.
+7. If the skill declares `after` passes and the primary pass touched Markdown, `runAfterPasses()` in [`src/pass.ts`](../src/pass.ts) reuses the same execution path with post-pass context.
+8. After all primary and after passes for a scope complete, any `final` skills run. `run` takes a pre-run snapshot of the docs directory for each scope, diffs it against the post-run state, and passes the aggregated touched-file list to `buildFinalRepoPrompt` or `buildFinalCrossRepoPrompt`. Final skills can themselves declare `after` passes, which follow the same post-pass flow.
+9. At the end of `run`, [`src/state.ts`](../src/state.ts) writes the new timestamp, per-repo commit map, and the list of primary skills whose full pass completed successfully.
 
 The important boundaries are simple:
 
@@ -105,7 +111,12 @@ That is the key boundary between setup and execution in the current CLI.
 - explicit pass: `--skill`, which bypasses changed-file matching and does not require prior state
 - incremental pass: normal changed-file matching against the stored baseline or `--since`
 
-For each repo in scope, `run` captures the current `HEAD`, chooses repo-scoped skills, builds prompts, runs the agent, and records touched Markdown files for post-pass review. In multi-repo mode, repo-scoped output goes under a repo-named subdirectory of the configured docs directory, while cross-repo skills run afterward against the aggregated change set and write into the shared docs root.
+The execution order within a single `run` invocation has four phases:
+
+1. **Per-repo primary skills** — for each repo in scope, `run` captures the current `HEAD`, selects matching repo-scoped skills (excluding `after_only` and `final` skills), builds prompts, runs the agent, and triggers any `after` passes. In multi-repo mode, repo-scoped output goes under a repo-named subdirectory of the configured docs directory.
+2. **Cross-repo primary skills** — skills with `scope: cross_repo` run against the aggregated change set across all repos and write into the shared docs root. Each gets its own `after` passes.
+3. **Per-repo final skills** — `run` compares a pre-run docs snapshot with the current state to find all Markdown files touched by primary skills in that repo's docs directory. If any files changed (or `--skill` was used), each final skill runs with a `{touched_files}` variable listing those files. Final skills can themselves declare `after` passes.
+4. **Cross-repo final skills** — same as above, but scoped to the entire docs directory and run once across all repos.
 
 One subtle but important behavior is that state is written at the end even if some skills fail. The commit snapshot is therefore "what this run observed per repo," while `skills_run` is the narrower record of which primary skills actually completed successfully.
 
