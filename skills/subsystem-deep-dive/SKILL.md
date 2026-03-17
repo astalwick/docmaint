@@ -57,6 +57,7 @@ Focus on design intent, not restating code in English. A reader can see what a f
 
 - Read the coverage memory first and use the `subsystems` entries that have already been discovered.
 - If the coverage memory has no useful `subsystems` entries yet, discover subsystems from the codebase before writing docs and write the updated memory file back to `.docmaint/memory/coverage.yaml`.
+- Write at most 4 subsystem docs per run. Prioritize the largest or most complex subsystems. Use the coverage memory to track which ones still need coverage for future runs.
 - Scale your depth to the codebase. If there are many subsystems, prioritize getting each one documented at a useful level over exhaustive detail in any single one. Subsequent runs will refine.
 - On update runs, use the changed files list together with subsystem `file_patterns` from coverage memory to decide which subsystem docs need updates. Prioritize subsystems affected by the changes, but if you notice an existing subsystem doc that is clearly wrong or missing something important, fix it.
 - If you naturally notice a new subsystem while doing the work, add it to the coverage memory before finishing.

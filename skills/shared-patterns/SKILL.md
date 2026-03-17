@@ -54,11 +54,14 @@ Examples of patterns worth documenting:
 
 Only document patterns that actually exist in the code. Don't invent conventions that aren't there.
 
+Write at most 5 pattern files per run, focusing on patterns most distinctive to this codebase. Standard language or framework conventions don't need their own docs.
+
 # How to write
 
 - Read the coverage memory first and use the `patterns` entries that have already been discovered.
 - If the coverage memory has no useful `patterns` entries yet, discover patterns from the codebase before writing docs and write the updated memory file back to `.docmaint/memory/coverage.yaml`.
 - Read broadly across the codebase to identify recurring approaches. On a large codebase, prioritize the most prominent patterns over trying to catalog everything — subsequent runs will fill in more.
+- Each pattern doc should answer three questions: (1) when should a contributor use this pattern, (2) why does this codebase prefer it over the obvious alternative, and (3) what does correct usage look like. If a pattern cannot answer all three, fold it into another pattern doc or skip it.
 - Show concrete code examples (reference specific files and function/type names).
 - Explain the *why* behind patterns when it's discernible.
 - Be honest — if the codebase is inconsistent about something, say so.

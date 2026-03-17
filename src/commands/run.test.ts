@@ -8,6 +8,7 @@ const loadConfigMock = jest.fn();
 const loadAllSkillsMock = jest.fn();
 const matchSkillsMock = jest.fn();
 const projectSkillsDirMock = jest.fn();
+const agentExistsMock = jest.fn();
 const buildCrossRepoUpdatePromptMock = jest.fn();
 const buildFinalCrossRepoPromptMock = jest.fn();
 const buildFinalRepoPromptMock = jest.fn();
@@ -60,6 +61,7 @@ mockModule("../skills.js", () => ({
 }));
 
 mockModule("../agent.js", () => ({
+  agentExists: agentExistsMock,
   buildCrossRepoUpdatePrompt: buildCrossRepoUpdatePromptMock,
   buildFinalCrossRepoPrompt: buildFinalCrossRepoPromptMock,
   buildFinalRepoPrompt: buildFinalRepoPromptMock,
@@ -128,6 +130,7 @@ beforeEach(() => {
   buildFinalCrossRepoPromptMock.mockReturnValue("cross-final-prompt");
   buildFinalRepoPromptMock.mockReturnValue("final-prompt");
   buildUpdatePromptMock.mockReturnValue("prompt");
+  agentExistsMock.mockReturnValue(true);
   detectAgentBackendMock.mockReturnValue("codex");
   runPassMock.mockImplementation(async () => ({ exitCode: 0, touchedFiles: [] }));
   runAfterPassesMock.mockImplementation(async () => true);
@@ -543,7 +546,65 @@ test("run treats skill as failed when a post-pass fails", async () => {
   expect(writeStateMock).toHaveBeenCalledWith(
     root,
     expect.objectContaining({
-      last_run: expect.objectContaining({ skills_run: [] }),
+      last_run: expect.objectContaining({
+        skills_run: [],
+        skills_failed: ["arch"],
+      }),
     }),
   );
+});
+
+test("run exits early when not a git repository", async () => {
+  const program = new Command();
+  registerRunCommand(program);
+  getCurrentCommitMock.mockImplementation(() => {
+    throw new Error("not a git repo");
+  });
+
+  await program.parseAsync(["node", "docmaint", "run"], { from: "node" });
+
+  expect(process.exitCode).toBe(1);
+  expect(console.error).toHaveBeenCalledWith("Not a git repository.");
+  expect(runPassMock).not.toHaveBeenCalled();
+});
+
+test("run exits early when agent binary is not found", async () => {
+  const program = new Command();
+  registerRunCommand(program);
+  agentExistsMock.mockReturnValue(false);
+
+  await program.parseAsync(["node", "docmaint", "run"], { from: "node" });
+
+  expect(process.exitCode).toBe(1);
+  expect(console.error).toHaveBeenCalledWith("Agent CLI 'claude' not found on PATH.");
+  expect(runPassMock).not.toHaveBeenCalled();
+});
+
+test("run retries previously failed skills even with no changed files", async () => {
+  const program = new Command();
+  registerRunCommand(program);
+  loadStateMock.mockReturnValue({
+    last_run: {
+      timestamp: "2026-03-08T00:00:00.000Z",
+      repos: { ".": { commit: "abc123" } },
+      skills_run: [],
+      skills_failed: ["skill-a"],
+    },
+  });
+  getChangedFilesMock.mockReturnValue([]);
+  matchSkillsMock.mockReturnValue([]);
+
+  await program.parseAsync(["node", "docmaint", "run"], { from: "node" });
+
+  expect(runPassMock).toHaveBeenCalled();
+  expect(console.log).toHaveBeenCalledWith("Retrying previously failed: skill-a");
+});
+
+test("run shows progress counters", async () => {
+  const program = new Command();
+  registerRunCommand(program);
+
+  await program.parseAsync(["node", "docmaint", "run"], { from: "node" });
+
+  expect(console.log).toHaveBeenCalledWith("Running skill: skill-a (1/1)");
 });

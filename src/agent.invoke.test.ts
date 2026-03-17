@@ -7,7 +7,9 @@ const mockModule = (jest as typeof jest & {
   unstable_mockModule: (moduleName: string, factory: () => unknown) => void;
 }).unstable_mockModule;
 
+const execFileSyncMock = jest.fn();
 mockModule("node:child_process", () => ({
+  execFileSync: execFileSyncMock,
   spawn: spawnMock,
 }));
 

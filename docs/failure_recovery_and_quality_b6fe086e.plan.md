@@ -10,13 +10,13 @@ todos:
     status: pending
   - id: skip-cross-repo-single
     content: Guard cross-repo skill execution on config.repos.length > 1 in init.ts and update.ts, add test, remove next.md entry
-    status: pending
+    status: completed
   - id: refresh-skills-diff
     content: Add diffBuiltinSkills to skills.ts, add --update flag to refresh-skills.ts, add test
     status: pending
   - id: generate-index
     content: Add generateIndex function in pass.ts, call from init.ts and update.ts, remove index.md line from buildPrompt in agent.ts, add test
-    status: pending
+    status: completed
   - id: skill-prompts
     content: Add output caps and three-questions framing to shared-patterns, add output cap to subsystem-deep-dive
     status: pending

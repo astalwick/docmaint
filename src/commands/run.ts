@@ -4,6 +4,7 @@ import path from "node:path";
 import { loadConfig } from "../config.js";
 import { loadAllSkills, matchSkills, projectSkillsDir } from "../skills.js";
 import {
+  agentExists,
   buildCrossRepoUpdatePrompt,
   buildFinalCrossRepoPrompt,
   buildFinalRepoPrompt,
@@ -41,6 +42,24 @@ export function registerRunCommand(program: Command) {
       const config = loadConfig(root);
       if (!config) {
         console.log("No config found. Run `docmaint init` first.");
+        return;
+      }
+
+      // Prerequisite: git repo
+      try {
+        getCurrentCommit(root);
+      } catch {
+        console.error("Not a git repository.");
+        process.exitCode = 1;
+        return;
+      }
+
+      // Prerequisite: agent binary
+      const configAgent = config.agent;
+      const defaultAgent = opts.agent ?? configAgent;
+      if (!agentExists(defaultAgent)) {
+        console.error(`Agent CLI '${defaultAgent}' not found on PATH.`);
+        process.exitCode = 1;
         return;
       }
 
@@ -95,9 +114,15 @@ export function registerRunCommand(program: Command) {
       const primaryCrossRepoSkills = crossRepoSkills.filter((skill) => !skill.frontmatter.final);
       const finalCrossRepoSkills = crossRepoSkills.filter((skill) => skill.frontmatter.final);
 
-      const configAgent = config.agent;
+      // Failed skills from last run to retry
+      const failedFromLastRun = (!isFullPass && !explicitSkills)
+        ? (state?.last_run.skills_failed ?? [])
+        : [];
+      if (failedFromLastRun.length > 0) {
+        console.log(`Retrying previously failed: ${failedFromLastRun.join(", ")}`);
+      }
+
       const docsDir = opts.docsDir ?? config.docs_dir;
-      const defaultAgent = opts.agent ?? configAgent;
       const backend = detectAgentBackend(defaultAgent);
 
       console.log(`Agent: ${defaultAgent}${backend ? ` (${backend})` : ""}`);
@@ -108,6 +133,8 @@ export function registerRunCommand(program: Command) {
       const changedFilesByRepo: Record<string, string[]> = {};
       const reposInScope: Array<{ name: string; path: string }> = [];
       const skillsSucceeded: string[] = [];
+      const skillsFailed: string[] = [];
+      const allTouchedFiles = new Set<string>();
       const repoFinalRuns: Array<{
         repoPathKey: string;
         repoName: string;
@@ -169,16 +196,27 @@ export function registerRunCommand(program: Command) {
             console.log(`  Current HEAD: ${currentCommit}`);
             console.log(`  Docs dir: ${repoDocsDir}`);
 
-            if (changedFiles.length === 0) {
+            if (changedFiles.length === 0 && failedFromLastRun.length === 0) {
               console.log("  No changed files since baseline.");
               continue;
             }
 
-            skills = matchSkills(primaryRepoSkills, changedFiles);
+            const matched = matchSkills(primaryRepoSkills, changedFiles);
+
+            // Union matched skills with failed skills from last run
+            const failedRepoSkills = failedFromLastRun.length > 0
+              ? primaryRepoSkills.filter(
+                  (s) => failedFromLastRun.includes(s.frontmatter.name) && !matched.some((m) => m.frontmatter.name === s.frontmatter.name),
+                )
+              : [];
+            skills = [...matched, ...failedRepoSkills];
+
             changedFilesByRepo[repoName] = changedFiles;
             reposInScope.push({ name: repoName, path: repoPath });
 
-            console.log(`  Changed files: ${changedFiles.length}`);
+            if (changedFiles.length > 0) {
+              console.log(`  Changed files: ${changedFiles.length}`);
+            }
 
             if (skills.length === 0) {
               console.log("  No skills matched the changed files.");
@@ -204,17 +242,22 @@ export function registerRunCommand(program: Command) {
           });
         }
 
+        const totalRepoSkills = skills.length;
+        let repoSkillIndex = 0;
         for (const skill of skills) {
+          repoSkillIndex++;
           const agent = opts.agent ?? skill.frontmatter.agent ?? configAgent;
           const model = opts.model ?? skill.frontmatter.model;
           const effort = opts.effort ?? skill.frontmatter.effort;
-          console.log(`Running skill: ${skill.frontmatter.name}`);
+          console.log(`Running skill: ${skill.frontmatter.name} (${repoSkillIndex}/${totalRepoSkills})`);
           const prompt = buildUpdatePrompt(root, skill, repoName, repoPath, repoDocsDir, changedFiles);
           const result = await runPass({ prompt, workingDir, agent, model, effort, docsDir: resolvedDocsDir });
+          for (const f of result.touchedFiles) allTouchedFiles.add(f);
 
           if (result.exitCode !== 0) {
             console.error(`Skill ${skill.frontmatter.name} failed (exit code ${result.exitCode})`);
             hadSkillFailures = true;
+            skillsFailed.push(skill.frontmatter.name);
           } else {
             const afterOk = await runAfterPasses({
               root,
@@ -234,6 +277,7 @@ export function registerRunCommand(program: Command) {
               skillsSucceeded.push(skill.frontmatter.name);
             } else {
               hadSkillFailures = true;
+              skillsFailed.push(skill.frontmatter.name);
             }
           }
         }
@@ -244,9 +288,17 @@ export function registerRunCommand(program: Command) {
       const shouldRunCrossRepo = isFullPass || explicitSkills || allChangedFiles.length > 0;
 
       if (primaryCrossRepoSkills.length > 0 && shouldRunCrossRepo) {
-        const crossSkills = (isFullPass || explicitSkills)
+        const matched = (isFullPass || explicitSkills)
           ? primaryCrossRepoSkills
           : matchSkills(primaryCrossRepoSkills, allChangedFiles);
+
+        // Union with failed cross-repo skills from last run
+        const failedCrossRepoSkills = (!isFullPass && !explicitSkills && failedFromLastRun.length > 0)
+          ? primaryCrossRepoSkills.filter(
+              (s) => failedFromLastRun.includes(s.frontmatter.name) && !matched.some((m) => m.frontmatter.name === s.frontmatter.name),
+            )
+          : [];
+        const crossSkills = [...matched, ...failedCrossRepoSkills];
 
         if (crossSkills.length > 0) {
           console.log(`\nCross-repo docs: ${docsDir}`);
@@ -262,18 +314,23 @@ export function registerRunCommand(program: Command) {
               })
             : reposInScope;
 
+          const totalCrossSkills = crossSkills.length;
+          let crossSkillIndex = 0;
           for (const skill of crossSkills) {
+            crossSkillIndex++;
             const agent = opts.agent ?? skill.frontmatter.agent ?? configAgent;
             const model = opts.model ?? skill.frontmatter.model;
             const effort = opts.effort ?? skill.frontmatter.effort;
-            console.log(`Running skill: ${skill.frontmatter.name}`);
+            console.log(`Running skill: ${skill.frontmatter.name} (${crossSkillIndex}/${totalCrossSkills})`);
             const prompt = buildCrossRepoUpdatePrompt(root, skill, crossRepoRepos, docsDir, changedFilesByRepo);
             const resolvedDocsDir = path.resolve(root, docsDir);
             const result = await runPass({ prompt, workingDir: root, agent, model, effort, docsDir: resolvedDocsDir });
+            for (const f of result.touchedFiles) allTouchedFiles.add(f);
 
             if (result.exitCode !== 0) {
               console.error(`Skill ${skill.frontmatter.name} failed (exit code ${result.exitCode})`);
               hadSkillFailures = true;
+              skillsFailed.push(skill.frontmatter.name);
             } else {
               const afterOk = await runAfterPasses({
                 root,
@@ -293,6 +350,7 @@ export function registerRunCommand(program: Command) {
                 skillsSucceeded.push(skill.frontmatter.name);
               } else {
                 hadSkillFailures = true;
+                skillsFailed.push(skill.frontmatter.name);
               }
             }
           }
@@ -310,11 +368,14 @@ export function registerRunCommand(program: Command) {
         console.log(`\nRepo ${repoRun.repoPathKey}:`);
         console.log(`  Final skills: ${finalRepoSkills.map((skill) => skill.frontmatter.name).join(", ")}`);
 
+        const totalFinalSkills = finalRepoSkills.length;
+        let finalSkillIndex = 0;
         for (const skill of finalRepoSkills) {
+          finalSkillIndex++;
           const agent = opts.agent ?? skill.frontmatter.agent ?? configAgent;
           const model = opts.model ?? skill.frontmatter.model;
           const effort = opts.effort ?? skill.frontmatter.effort;
-          console.log(`Running final skill: ${skill.frontmatter.name}`);
+          console.log(`Running final skill: ${skill.frontmatter.name} (${finalSkillIndex}/${totalFinalSkills})`);
           const prompt = buildFinalRepoPrompt(
             root,
             skill,
@@ -331,10 +392,12 @@ export function registerRunCommand(program: Command) {
             effort,
             docsDir: path.resolve(root, repoRun.repoDocsDir),
           });
+          for (const f of result.touchedFiles) allTouchedFiles.add(f);
 
           if (result.exitCode !== 0) {
             console.error(`Final skill ${skill.frontmatter.name} failed (exit code ${result.exitCode})`);
             hadSkillFailures = true;
+            skillsFailed.push(skill.frontmatter.name);
           } else {
             const afterOk = await runAfterPasses({
               root,
@@ -354,6 +417,7 @@ export function registerRunCommand(program: Command) {
               skillsSucceeded.push(skill.frontmatter.name);
             } else {
               hadSkillFailures = true;
+              skillsFailed.push(skill.frontmatter.name);
             }
           }
         }
@@ -373,11 +437,14 @@ export function registerRunCommand(program: Command) {
           console.log(`\nCross-repo docs: ${docsDir}`);
           console.log(`  Final skills: ${finalCrossRepoSkills.map((skill) => skill.frontmatter.name).join(", ")}`);
 
+          const totalFinalCrossSkills = finalCrossRepoSkills.length;
+          let finalCrossSkillIndex = 0;
           for (const skill of finalCrossRepoSkills) {
+            finalCrossSkillIndex++;
             const agent = opts.agent ?? skill.frontmatter.agent ?? configAgent;
             const model = opts.model ?? skill.frontmatter.model;
             const effort = opts.effort ?? skill.frontmatter.effort;
-            console.log(`Running final skill: ${skill.frontmatter.name}`);
+            console.log(`Running final skill: ${skill.frontmatter.name} (${finalCrossSkillIndex}/${totalFinalCrossSkills})`);
             const prompt = buildFinalCrossRepoPrompt(
               root,
               skill,
@@ -394,10 +461,12 @@ export function registerRunCommand(program: Command) {
               effort,
               docsDir: path.resolve(root, docsDir),
             });
+            for (const f of result.touchedFiles) allTouchedFiles.add(f);
 
             if (result.exitCode !== 0) {
               console.error(`Final skill ${skill.frontmatter.name} failed (exit code ${result.exitCode})`);
               hadSkillFailures = true;
+              skillsFailed.push(skill.frontmatter.name);
             } else {
               const afterOk = await runAfterPasses({
                 root,
@@ -417,6 +486,7 @@ export function registerRunCommand(program: Command) {
                 skillsSucceeded.push(skill.frontmatter.name);
               } else {
                 hadSkillFailures = true;
+                skillsFailed.push(skill.frontmatter.name);
               }
             }
           }
@@ -428,6 +498,7 @@ export function registerRunCommand(program: Command) {
           timestamp: new Date().toISOString(),
           repos,
           skills_run: skillsSucceeded,
+          skills_failed: skillsFailed.length > 0 ? skillsFailed : undefined,
         },
       });
 
@@ -435,6 +506,14 @@ export function registerRunCommand(program: Command) {
         process.exitCode = 1;
       }
 
-      console.log("\nDone.");
+      if (allTouchedFiles.size > 0) {
+        const sorted = [...allTouchedFiles].sort();
+        console.log(`\nDone. ${sorted.length} file${sorted.length === 1 ? "" : "s"} written under ${docsDir}:`);
+        for (const file of sorted) {
+          console.log(`  ${file}`);
+        }
+      } else {
+        console.log("\nDone. No files changed.");
+      }
     });
 }

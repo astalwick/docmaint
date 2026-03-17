@@ -7,6 +7,7 @@ export type State = {
     timestamp: string;
     repos: Record<string, { commit: string }>;
     skills_run: string[];
+    skills_failed?: string[];
   };
 };
 

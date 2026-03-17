@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { loadMemoryFile } from "./memory.js";
@@ -204,6 +204,15 @@ export function buildFinalCrossRepoPrompt(
     changed_files_by_repo: formatChangedFilesByRepo(repos, changedFilesByRepo),
     touched_files: formatBulletList(touchedFiles),
   });
+}
+
+export function agentExists(agent: string): boolean {
+  try {
+    execFileSync("which", [agent], { stdio: "ignore" });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function detectAgentBackend(agent: string): AgentBackendName | null {
