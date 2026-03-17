@@ -50,6 +50,7 @@ let previousCwd = "";
 beforeEach(() => {
   jest.resetAllMocks();
   jest.spyOn(console, "log").mockImplementation(() => {});
+  process.exitCode = undefined;
 
   root = makeTmpDir();
   previousCwd = process.cwd();
@@ -73,11 +74,13 @@ beforeEach(() => {
   getCurrentCommitMock.mockReturnValue("def456");
   countCommitsAheadMock.mockReturnValue(3);
   getChangedFilesMock.mockReturnValue(["src/cli.ts"]);
+  matchSkillsMock.mockReturnValue([]);
 });
 
 afterEach(() => {
   process.chdir(previousCwd);
   fs.rmSync(root, { recursive: true, force: true });
+  process.exitCode = undefined;
   jest.restoreAllMocks();
 });
 
@@ -103,6 +106,76 @@ test("status uses repo-scoped skills for per-repo matching", async () => {
     [repoSkill],
     ["src/cli.ts"],
   );
+});
+
+test("status --exit-code sets a non-zero exit code when docs are stale", async () => {
+  const program = new Command();
+  registerStatusCommand(program);
+
+  const repoSkill = {
+    frontmatter: { name: "repo-skill", allowed_targets: ["a.md"], file_patterns: ["src/**"], scope: "repo" },
+    body: "# Repo",
+  };
+  loadAllSkillsMock.mockReturnValue([repoSkill]);
+  matchSkillsMock.mockReturnValue([repoSkill]);
+
+  await program.parseAsync(["node", "docmaint", "status", "--exit-code"], { from: "node" });
+
+  expect(process.exitCode).toBe(1);
+});
+
+test("status --exit-code leaves the exit code alone when nothing would run", async () => {
+  const program = new Command();
+  registerStatusCommand(program);
+
+  const repoSkill = {
+    frontmatter: { name: "repo-skill", allowed_targets: ["a.md"], file_patterns: ["src/**"], scope: "repo" },
+    body: "# Repo",
+  };
+  loadAllSkillsMock.mockReturnValue([repoSkill]);
+  matchSkillsMock.mockReturnValue([]);
+
+  await program.parseAsync(["node", "docmaint", "status", "--exit-code"], { from: "node" });
+
+  expect(process.exitCode).toBeUndefined();
+});
+
+test("status --exit-code returns non-zero when there is no previous run", async () => {
+  const program = new Command();
+  registerStatusCommand(program);
+
+  loadStateMock.mockReturnValue(null);
+
+  await program.parseAsync(["node", "docmaint", "status", "--exit-code"], { from: "node" });
+
+  expect(process.exitCode).toBe(1);
+});
+
+test("status --exit-code returns non-zero for previously failed skills even without changes", async () => {
+  const program = new Command();
+  registerStatusCommand(program);
+
+  loadStateMock.mockReturnValue({
+    last_run: {
+      timestamp: "2026-03-08T00:00:00.000Z",
+      repos: { ".": { commit: "abc123" } },
+      skills_run: [],
+      skills_failed: ["repo-skill"],
+    },
+  });
+
+  const repoSkill = {
+    frontmatter: { name: "repo-skill", allowed_targets: ["a.md"], file_patterns: ["src/**"], scope: "repo" },
+    body: "# Repo",
+  };
+  loadAllSkillsMock.mockReturnValue([repoSkill]);
+  getChangedFilesMock.mockReturnValue([]);
+  matchSkillsMock.mockReturnValue([]);
+
+  await program.parseAsync(["node", "docmaint", "status", "--exit-code"], { from: "node" });
+
+  expect(process.exitCode).toBe(1);
+  expect(console.log).toHaveBeenCalledWith("  Skills ready: repo-skill");
 });
 
 test("status shows cross-repo section with matched skills", async () => {

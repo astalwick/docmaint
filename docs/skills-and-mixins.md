@@ -68,8 +68,7 @@ A skill is the primary unit of documentation work.
 
 Its frontmatter defines the operational boundaries:
 
-- `allowed_targets`: which docs it may write
-- `output_mode`: whether it creates, patches, or does either
+- `allowed_targets`: which docs it may write, relative to `docs_dir`
 - `file_patterns`: which source changes make it relevant on `update`
 - `after`: which helper skills should run immediately after this skill
 - `after_only`: marks a helper skill that is not part of the default skill list
@@ -92,8 +91,7 @@ Example:
 name: api-surface
 description: Keep API reference docs current for public endpoints.
 allowed_targets:
-  - "docs/api/**"
-output_mode: patch_or_create
+  - "api/**"
 file_patterns:
   - "src/routes/**"
   - "openapi/**"

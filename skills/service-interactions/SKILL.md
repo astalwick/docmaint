@@ -2,8 +2,7 @@
 name: service-interactions
 description: Document how services communicate across repositories.
 allowed_targets:
-  - "dmdocs/interactions.md"
-output_mode: patch_or_create
+  - "interactions.md"
 scope: cross_repo
 file_patterns:
   - "src/routes/**"

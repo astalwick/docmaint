@@ -2,8 +2,7 @@
 name: subsystem-deep-dive
 description: Deep dive into specific subsystems or services.
 allowed_targets:
-  - "dmdocs/subsystems/**"
-output_mode: patch_or_create
+  - "subsystems/**"
 file_patterns:
   - "src/**"
   - "lib/**"

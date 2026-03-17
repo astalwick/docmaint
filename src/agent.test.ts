@@ -39,7 +39,7 @@ test("renderPrompt resolves known variables in skill and mixin bodies without to
         name: "architecture-overview",
         description: "Document architecture.",
         allowed_targets: ["dmdocs/architecture.md"],
-        output_mode: "patch_or_create",
+
         memory: ["coverage"],
         includes: ["coverage-discovery"],
       },
@@ -98,7 +98,7 @@ test("buildUpdatePrompt includes repo context, changed files, skill body, and de
         name: "subsystem-deep-dive",
         description: "Deep dive.",
         allowed_targets: ["dmdocs/subsystems/**"],
-        output_mode: "patch_or_create",
+
         memory: ["coverage"],
         includes: ["coverage-discovery"],
       },
@@ -133,7 +133,7 @@ test("buildCrossRepoPrompt includes all repos and skill instructions", () => {
         name: "service-interactions",
         description: "Document cross-repo interactions.",
         allowed_targets: ["dmdocs/interactions.md"],
-        output_mode: "patch_or_create",
+
         scope: "cross_repo",
       },
       body: "# Purpose\n\nRepos:\n{repos_in_scope}\nDocument interactions.",
@@ -164,7 +164,7 @@ test("buildCrossRepoUpdatePrompt includes changed files grouped by repo", () => 
         name: "service-interactions",
         description: "Document cross-repo interactions.",
         allowed_targets: ["dmdocs/interactions.md"],
-        output_mode: "patch_or_create",
+
         scope: "cross_repo",
       },
       body: "# Purpose\n\nChanged:\n{changed_files_by_repo}\nDocument interactions.",

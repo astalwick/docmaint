@@ -8,7 +8,6 @@ export type SkillFrontmatter = {
   name: string;
   description: string;
   allowed_targets?: string[];
-  output_mode?: string;
   scope?: "repo" | "cross_repo";
   file_patterns?: string[];
   memory?: string[];

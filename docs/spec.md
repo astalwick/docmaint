@@ -277,8 +277,7 @@ Each skill lives in `.docmaint/skills/<skill-name>/SKILL.md`.
 name: architecture-overview
 description: High-level architecture overview for the repository.
 allowed_targets:
-  - docs/architecture.md
-output_mode: patch_or_create    # patch_existing | create_new | patch_or_create
+  - architecture.md
 file_patterns:                   # which changed files make this skill relevant
   - "src/**"
   - "lib/**"
@@ -296,8 +295,7 @@ Fields:
 
 - `name` — Identifier for the skill.
 - `description` — One-line human-readable description.
-- `allowed_targets` — Which doc files this skill may create or modify. Supports globs.
-- `output_mode` — Whether the skill patches an existing doc, creates a new one, or either.
+- `allowed_targets` — Which doc files this skill may create or modify, relative to `docs_dir`. Supports globs.
 - `file_patterns` — Glob patterns for source files. If any changed files match, this skill is relevant during `update`. If omitted, the skill is on-demand only.
 - `memory` — Names of memory stores under `.docmaint/memory/` whose YAML contents should be included in the prompt.
 - `includes` — Names of mixins under `.docmaint/mixins/` whose bodies should be appended to the skill instructions.

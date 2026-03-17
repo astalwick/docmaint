@@ -2,10 +2,12 @@
 name: review
 description: Review and refine generated documentation for accuracy and clarity.
 after_only: true
+effort: low
 memory:
   - coverage
 includes:
   - docs-awareness
+  - coverage-discovery
 ---
 
 The previous skill ("{previous_skill_name}") was given these instructions:

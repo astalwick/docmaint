@@ -28,8 +28,7 @@ Add `scope: cross_repo` to the frontmatter:
 name: service-interactions
 description: Document how services communicate across repositories.
 allowed_targets:
-  - 'dmdocs/interactions.md'
-output_mode: patch_or_create
+  - 'interactions.md'
 scope: cross_repo
 file_patterns:
   - 'src/routes/**'
@@ -42,7 +41,7 @@ file_patterns:
 ---
 ```
 
-Everything else about the skill — body, `allowed_targets`, `output_mode`, `memory`, `includes` — works the same as a repo-scoped skill.
+Everything else about the skill — body, `allowed_targets`, `memory`, `includes` — works the same as a repo-scoped skill.
 
 ## What the agent sees
 

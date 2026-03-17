@@ -2,8 +2,7 @@
 name: shared-patterns
 description: Document recurring patterns and conventions in the codebase.
 allowed_targets:
-  - "dmdocs/patterns/**"
-output_mode: patch_or_create
+  - "patterns/**"
 file_patterns:
   - "src/**"
   - "lib/**"

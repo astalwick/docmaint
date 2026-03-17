@@ -12,7 +12,8 @@ export function registerStatusCommand(program: Command) {
     .description("Show the current state of documentation")
     .option("-r, --repo <path...>", "Only show the named repo(s)")
     .option("-s, --skill <name...>", "Only show the named skill(s)")
-    .action((opts: { repo?: string[]; skill?: string[] }) => {
+    .option("--exit-code", "Exit with non-zero status when docs are stale")
+    .action((opts: { repo?: string[]; skill?: string[]; exitCode?: boolean }) => {
       const root = process.cwd();
       const config = loadConfig(root);
       const state = loadState(root);
@@ -25,6 +26,9 @@ export function registerStatusCommand(program: Command) {
 
       if (!state) {
         console.log("No previous run found. Run `docmaint run` first.");
+        if (opts.exitCode) {
+          process.exitCode = 1;
+        }
         return;
       }
 
@@ -69,7 +73,9 @@ export function registerStatusCommand(program: Command) {
       console.log(`Skills run: ${state.last_run.skills_run.join(", ")}`);
 
       const allChangedFiles: string[] = [];
+      const failedFromLastRun = state.last_run.skills_failed ?? [];
       let repoSkillsReady = false;
+      let docsStale = false;
 
       for (const repo of repos_to_process) {
         const baselineInput = state.last_run.repos[repo.path]?.commit;
@@ -86,6 +92,12 @@ export function registerStatusCommand(program: Command) {
           const changedFiles = getChangedFiles(repoPath, baselineCommit);
           allChangedFiles.push(...changedFiles);
           const matchedSkills = matchSkills(primaryRepoSkills, changedFiles);
+          const failedRepoSkills = primaryRepoSkills.filter(
+            (skill) =>
+              failedFromLastRun.includes(skill.frontmatter.name) &&
+              !matchedSkills.some((matched) => matched.frontmatter.name === skill.frontmatter.name),
+          );
+          const readySkills = [...matchedSkills, ...failedRepoSkills];
           const ahead = countCommitsAhead(repoPath, baselineCommit, currentCommit);
 
           console.log(`\nRepo ${repo.path}:`);
@@ -94,18 +106,19 @@ export function registerStatusCommand(program: Command) {
           console.log(`  Commits ahead: ${ahead}`);
           console.log(`  Changed files: ${changedFiles.length}`);
 
-          if (changedFiles.length === 0) {
+          if (changedFiles.length === 0 && failedRepoSkills.length === 0) {
             console.log("  No changed files since baseline.");
             continue;
           }
 
-          if (matchedSkills.length === 0) {
+          if (readySkills.length === 0) {
             console.log("  No skills would run right now.");
             continue;
           }
 
           repoSkillsReady = true;
-          console.log(`  Skills ready: ${matchedSkills.map((skill) => skill.frontmatter.name).join(", ")}`);
+          docsStale = true;
+          console.log(`  Skills ready: ${readySkills.map((skill) => skill.frontmatter.name).join(", ")}`);
           if (finalRepoSkills.length > 0) {
             console.log(`  Final skills ready: ${finalRepoSkills.map((skill) => skill.frontmatter.name).join(", ")}`);
           }
@@ -118,23 +131,34 @@ export function registerStatusCommand(program: Command) {
 
       if (crossRepoSkills.length > 0) {
         const matchedCrossRepo = matchSkills(primaryCrossRepoSkills, allChangedFiles);
+        const failedCrossRepoSkills = primaryCrossRepoSkills.filter(
+          (skill) =>
+            failedFromLastRun.includes(skill.frontmatter.name) &&
+            !matchedCrossRepo.some((matched) => matched.frontmatter.name === skill.frontmatter.name),
+        );
+        const readyCrossRepoSkills = [...matchedCrossRepo, ...failedCrossRepoSkills];
 
         console.log(`\nCross-repo:`);
 
-        if (allChangedFiles.length === 0) {
+        if (allChangedFiles.length === 0 && failedCrossRepoSkills.length === 0) {
           console.log("  No changed files across repos.");
-        } else if (matchedCrossRepo.length === 0) {
+        } else if (readyCrossRepoSkills.length === 0) {
           if (finalCrossRepoSkills.length > 0 && repoSkillsReady) {
             console.log(`  Final skills ready: ${finalCrossRepoSkills.map((skill) => skill.frontmatter.name).join(", ")}`);
           } else {
             console.log("  No cross-repo skills would run right now.");
           }
         } else {
-          console.log(`  Skills ready: ${matchedCrossRepo.map((skill) => skill.frontmatter.name).join(", ")}`);
+          docsStale = true;
+          console.log(`  Skills ready: ${readyCrossRepoSkills.map((skill) => skill.frontmatter.name).join(", ")}`);
           if (finalCrossRepoSkills.length > 0) {
             console.log(`  Final skills ready: ${finalCrossRepoSkills.map((skill) => skill.frontmatter.name).join(", ")}`);
           }
         }
+      }
+
+      if (opts.exitCode && docsStale) {
+        process.exitCode = 1;
       }
     });
 }

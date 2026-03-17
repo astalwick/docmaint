@@ -2,8 +2,7 @@
 name: architecture-overview
 description: High-level architecture overview for the repository.
 allowed_targets:
-  - "dmdocs/architecture.md"
-output_mode: patch_or_create
+  - "architecture.md"
 file_patterns:
   - "src/**"
   - "lib/**"

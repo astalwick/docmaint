@@ -2,8 +2,7 @@
 name: docs-index
 description: Generate a table of contents and reading guide for the docs directory.
 allowed_targets:
-  - 'dmdocs/CONTENTS.md'
-output_mode: patch_or_create
+  - 'CONTENTS.md'
 final: true
 ---
 

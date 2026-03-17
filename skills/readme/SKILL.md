@@ -2,8 +2,7 @@
 name: readme
 description: User-facing README explaining what the project is and how to use it.
 allowed_targets:
-  - 'dmdocs/README.md'
-output_mode: patch_or_create
+  - 'README.md'
 file_patterns:
   - '**'
 includes:

@@ -2,8 +2,7 @@
 name: repo-summary
 description: Quick TL;DR and onboarding summary for the repository.
 allowed_targets:
-  - "dmdocs/overview.md"
-output_mode: patch_or_create
+  - "overview.md"
 file_patterns:
   - "**"
 includes:

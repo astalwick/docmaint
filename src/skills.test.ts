@@ -26,7 +26,7 @@ test("loadSkill parses frontmatter and body from a SKILL.md", () => {
   writeSkill(
     tmp,
     "test-skill",
-    'name: test-skill\ndescription: A test skill.\nallowed_targets:\n  - "docs/**"\noutput_mode: create\nmemory:\n  - coverage\nincludes:\n  - coverage-discovery',
+    'name: test-skill\ndescription: A test skill.\nallowed_targets:\n  - "docs/**"\n\nmemory:\n  - coverage\nincludes:\n  - coverage-discovery',
     "# Purpose\n\nDo the thing.",
   );
 
@@ -42,7 +42,7 @@ test("loadSkill parses frontmatter and body from a SKILL.md", () => {
 
 test('loadSkill defaults scope to "repo" when omitted', () => {
   const tmp = makeTmpDir();
-  writeSkill(tmp, "test-skill", "name: test-skill\ndescription: A test skill.\nallowed_targets: []\noutput_mode: create", "body");
+  writeSkill(tmp, "test-skill", "name: test-skill\ndescription: A test skill.\nallowed_targets: []", "body");
 
   const skill = loadSkill(path.join(tmp, "test-skill"));
   expect(skill.frontmatter.scope).toBe("repo");
@@ -55,7 +55,7 @@ test('loadSkill parses scope when set to "cross_repo"', () => {
   writeSkill(
     tmp,
     "test-skill",
-    "name: test-skill\ndescription: A test skill.\nallowed_targets: []\noutput_mode: create\nscope: cross_repo",
+    "name: test-skill\ndescription: A test skill.\nallowed_targets: []\nscope: cross_repo",
     "body",
   );
 
@@ -67,8 +67,8 @@ test('loadSkill parses scope when set to "cross_repo"', () => {
 
 test("listSkills finds all skills in a directory", () => {
   const tmp = makeTmpDir();
-  writeSkill(tmp, "skill-a", "name: skill-a\ndescription: First.\nallowed_targets: []\noutput_mode: create", "body a");
-  writeSkill(tmp, "skill-b", "name: skill-b\ndescription: Second.\nallowed_targets: []\noutput_mode: create", "body b");
+  writeSkill(tmp, "skill-a", "name: skill-a\ndescription: First.\nallowed_targets: []", "body a");
+  writeSkill(tmp, "skill-b", "name: skill-b\ndescription: Second.\nallowed_targets: []", "body b");
 
   const skills = listSkills(tmp);
   const names = skills.map((s) => s.name);
@@ -103,7 +103,6 @@ test("loadSkill works with only name and description", () => {
   expect(skill.frontmatter.name).toBe("minimal");
   expect(skill.frontmatter.description).toBe("A minimal skill.");
   expect(skill.frontmatter.allowed_targets).toBeUndefined();
-  expect(skill.frontmatter.output_mode).toBeUndefined();
   expect(skill.frontmatter.scope).toBe("repo");
   expect(skill.body).toBe("Do the thing.");
 
@@ -155,9 +154,9 @@ test("loadSkill throws on missing frontmatter fields", () => {
 
 test("loadAllSkills loads all skills and can be filtered by name", () => {
   const tmp = makeTmpDir();
-  writeSkill(tmp, "alpha", "name: alpha\ndescription: A.\nallowed_targets: []\noutput_mode: create", "body");
-  writeSkill(tmp, "beta", "name: beta\ndescription: B.\nallowed_targets: []\noutput_mode: create", "body");
-  writeSkill(tmp, "gamma", "name: gamma\ndescription: C.\nallowed_targets: []\noutput_mode: create", "body");
+  writeSkill(tmp, "alpha", "name: alpha\ndescription: A.\nallowed_targets: []", "body");
+  writeSkill(tmp, "beta", "name: beta\ndescription: B.\nallowed_targets: []", "body");
+  writeSkill(tmp, "gamma", "name: gamma\ndescription: C.\nallowed_targets: []", "body");
 
   const all = loadAllSkills(tmp);
   expect(all).toHaveLength(3);
@@ -175,7 +174,7 @@ test("loadAllSkills returns empty array for missing directory", () => {
 describe("matchSkills", () => {
   function makeSkill(name: string, file_patterns?: string[]) {
     return {
-      frontmatter: { name, description: "", allowed_targets: [], output_mode: "create", file_patterns },
+      frontmatter: { name, description: "", allowed_targets: [], file_patterns },
       body: "",
     };
   }
